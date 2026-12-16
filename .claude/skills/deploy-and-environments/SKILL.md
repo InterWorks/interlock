@@ -1,6 +1,6 @@
 ---
 name: deploy-and-environments
-description: Reference for how InterLock is built, deployed (Snowflake SPCS Native App via GitLab CI), and run locally, including environments, files involved, and what each change type requires. Use for questions about deployment, CI/CD, environments, Docker/SPCS, or when a change touches deploy-app-package.py, Dockerfile, service_spec.yml, setup_script.sql, or .gitlab-ci.yml. Read-only guidance; never deploys.
+description: Reference for how InterLock is built, deployed (Snowflake SPCS Native App via GitHub Actions), and run locally, including environments, files involved, and what each change type requires. Use for questions about deployment, CI/CD, environments, Docker/SPCS, or when a change touches deploy-app-package.py, Dockerfile, service_spec.yml, setup_script.sql, or .github/workflows/deploy.yml. Read-only guidance; never deploys.
 ---
 
 # Deploy & environments (reference, not an action)
@@ -9,26 +9,26 @@ Never run `deploy-app-package.py`, push images, or trigger pipelines from this s
 
 ## Environments and flow
 
-| Branch | Pipeline job | Trigger | Snowflake app / package |
+| Branch | Workflow job | Trigger | Snowflake app / package |
 |---|---|---|---|
 | `dev-layer` | `deploy_dev` | automatic on merge | `INTERLOCK_DEV` / `INTERLOCK_DEV_PKG` |
-| `main` | `deploy_prod` | **manual** (`when: manual`) after merge | `INTERLOCK` / `INTERLOCK_PKG` |
+| `main` | `deploy_prod` | **manual approval** (required reviewers on the `production` environment) after merge | `INTERLOCK` / `INTERLOCK_PKG` |
 
-Feature branches (`feat/*`, `fix/*`) deploy nothing; MR into `dev-layer`, verify in Dev, then MR `dev-layer` → `main`. See `/branch-and-pr`.
+Feature branches (`feat/*`, `fix/*`) deploy nothing; PR into `dev-layer`, verify in Dev, then PR `dev-layer` → `main`. See `/branch-and-pr`.
 
-CI variables (GitLab → Settings → CI/CD, protected+masked): `SNOWFLAKE_CONNECTION_DEV/PROD`, `SNOWFLAKE_PASSWORD_DEV/PROD`; optional `DOCKERFILE_PATH`.
+CI secrets (GitHub → Settings → Environments → `development` / `production`): `SNOWFLAKE_CONNECTION_DEV/PROD`, `SNOWFLAKE_PASSWORD_DEV/PROD`; optional `DOCKERFILE_PATH` repository variable.
 
 ## Files and what they do
 
 | File | Role | Change it when |
 |---|---|---|
-| `.gitlab-ci.yml` | two deploy stages, `python:3.11-slim`, installs `snowflake-connector-python`, runs `deploy-app-package.py --connection … --environment dev|prod --dockerfile …` | adding stages/checks; there is currently **no test/lint stage** |
+| `.github/workflows/deploy.yml` | two deploy jobs on `ubuntu-latest`, Python 3.11, installs `snowflake-connector-python`, runs `deploy-app-package.py --connection … --environment dev|prod --dockerfile …` | adding stages/checks; there is currently **no test/lint job** |
 | `deploy-app-package.py` | builds the Docker image, pushes it to the Snowflake image repo, creates/updates the Native App package & version. Args: `--connection` (profile in `~/.snowflake/config.toml`), `--environment dev|prod`, `--dockerfile`. Hyphenated filename is an established CI contract: don't rename | deploy mechanics change |
 | `Dockerfile` | two stages: `node:20-slim` builds the React app (`VITE_API_URL=""`, same-origin), then `python:3.11-slim` runs FastAPI serving both SPA and `/api` on port 8000. Commit history says it has not been verified end to end | new runtime deps / build steps |
 | `service_spec.yml` | SPCS service spec (container, image path, readiness probe on :8000); marked **untested against a live account**; the image path must match what the deploy script pushes (dev uses `INTERLOCK_DEV_PKG` / `interlock_dev_images`) | ports, env, resources, image path |
 | `setup_script.sql` | runs automatically on customer install: app roles, `interlock_core` schema, service creation | new grants/privileges the app needs, new app-level objects |
 | `development/DEVELOPMENT_OBJECTS_SF.sql` | dev-only Snowflake objects | local/dev environment setup |
-| `requirements.txt` / `frontend/package.json` | dependencies baked into the image | adding a dependency (also mention in the MR) |
+| `requirements.txt` / `frontend/package.json` | dependencies baked into the image | adding a dependency (also mention in the PR) |
 
 Control tables are **not** created by `setup_script.sql`; the Setup Wizard renders them from `src/infrastructure/persistence/control_schema_spec.py`. A new table needs a `TableSpec` there, not hand-written DDL.
 
@@ -36,7 +36,7 @@ Control tables are **not** created by `setup_script.sql`; the Setup Wizard rende
 
 - New backend dependency → `requirements.txt` (and that it installs on Python 3.11, which CI targets).
 - New env var → `README.md` Environment Variables table, `service_spec.yml` if the container needs it, `docs/deployment/*`.
-- New Snowflake privilege/object needed at runtime → `setup_script.sql` (and the privileges the Native App requests); flag clearly in the MR since it affects customer installs.
+- New Snowflake privilege/object needed at runtime → `setup_script.sql` (and the privileges the Native App requests); flag clearly in the PR since it affects customer installs.
 - Provider-specific behaviour → `src/infrastructure/databases/<provider>/`; never in domain/API code.
 - Port/path/health changes → `Dockerfile`, `service_spec.yml` readiness probe, `src/api/main.py` (SPA serving).
 

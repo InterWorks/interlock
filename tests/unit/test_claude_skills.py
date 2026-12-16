@@ -31,7 +31,7 @@ pytestmark = pytest.mark.skipif(
 REPO_ROOTS = ("src/", "tests/", "frontend/", "docs/", ".claude/", "development/")
 REPO_FILES = (
     "README.md", "CONTRIBUTING.md", "Dockerfile", "service_spec.yml", "setup_script.sql",
-    "deploy-app-package.py", "pyproject.toml", "requirements.txt", ".gitlab-ci.yml",
+    "deploy-app-package.py", "pyproject.toml", "requirements.txt", ".github/workflows/deploy.yml",
 )
 SCAFFOLDS = (
     (".claude/skills/add-backend-feature/scaffold_backend.py", ("zz_probe", "ProbeThing")),

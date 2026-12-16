@@ -31,4 +31,4 @@ Many RBAC implementations on cloud data platforms (Snowflake first) have mature 
 | Local setup | [getting-started/LOCAL_SETUP.md](getting-started/LOCAL_SETUP.md) |
 | Adding a platform provider | [getting-started/ADDING_A_DATABASE_PROVIDER.md](getting-started/ADDING_A_DATABASE_PROVIDER.md) |
 | Snowflake SPCS / Native App deployment | [deployment/SPCS_DEPLOYMENT_GUIDE.md](deployment/SPCS_DEPLOYMENT_GUIDE.md) |
-| CI/CD (GitLab) | [deployment/CI_CD_SETUP.md](deployment/CI_CD_SETUP.md) |
+| CI/CD (GitHub Actions) | [deployment/CI_CD_SETUP.md](deployment/CI_CD_SETUP.md) |

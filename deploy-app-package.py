@@ -367,7 +367,7 @@ Examples:
     if not os.environ.get("SNOWFLAKE_PASSWORD"):
         Logger.error("SNOWFLAKE_PASSWORD environment variable not set")
         Logger.info("For local development: export SNOWFLAKE_PASSWORD='your_password'")
-        Logger.info("For CI/CD: Set as a secret in GitHub Actions or GitLab CI")
+        Logger.info("For CI/CD: Set as a secret in GitHub Actions")
         sys.exit(1)
 
     Logger.header(f"🚀 Deploying to {args.environment.upper()} environment")

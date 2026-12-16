@@ -9,7 +9,7 @@ From a fresh clone to a deployed change. For just running the app, use [QUICKSTA
 - Git, Python 3.11+, Node.js
 - Docker (only to build or deploy the container image)
 - A Snowflake account with a role that can create databases and image repositories
-- GitLab access to the repository
+- GitHub access to the repository
 
 ## Install
 
@@ -29,7 +29,7 @@ There are two separate mechanisms:
 |---|---|
 | The running app (backend) | `SNOWFLAKE_CONNECTION` (a named profile) **or** `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`, `SNOWFLAKE_PASSWORD`, `SNOWFLAKE_WAREHOUSE`, `SNOWFLAKE_ROLE` environment variables (see [LOCAL_SETUP.md](./LOCAL_SETUP.md)) |
 | `deploy-app-package.py` | A named profile in `~/.snowflake/config.toml`, plus `SNOWFLAKE_PASSWORD` for registry login |
-| GitLab CI | Masked, protected CI/CD variables (see [CI_CD_SETUP.md](../deployment/CI_CD_SETUP.md)) |
+| GitHub Actions | Environment secrets (`development` / `production`) (see [CI_CD_SETUP.md](../deployment/CI_CD_SETUP.md)) |
 
 Example `~/.snowflake/config.toml` profile:
 
@@ -69,17 +69,17 @@ cd frontend && npm test          # frontend
 ## Branching and deployment
 
 ```
-feat/*  ──MR──►  dev-layer  ──MR──►  main
+feat/*  ──PR──►  dev-layer  ──PR──►  main
                     │                  │
             deploy_dev (auto)    deploy_prod (manual)
                     ▼                  ▼
              INTERLOCK_DEV         INTERLOCK
 ```
 
-1. Push your branch and open a merge request into `dev-layer`.
+1. Push your branch and open a pull request into `dev-layer`.
 2. After review and merge, the `deploy_dev` job deploys `INTERLOCK_DEV`. Test there.
-3. Open a merge request `dev-layer` → `main` (2 approvals).
-4. After merge, press play on the `deploy_prod` job in **CI/CD → Pipelines**.
+3. Open a pull request `dev-layer` → `main` (2 approvals).
+4. After merge, approve the `deploy_prod` run in **Actions** (required reviewers on the `production` environment).
 
 Full pipeline configuration, variables and known gaps: [CI_CD_SETUP.md](../deployment/CI_CD_SETUP.md). Quick reference: [CI_CD_QUICK_REFERENCE.md](../deployment/CI_CD_QUICK_REFERENCE.md).
 
