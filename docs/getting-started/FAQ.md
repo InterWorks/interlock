@@ -63,7 +63,7 @@ In control tables in a governance database and schema in your platform account, 
 No. It reads metadata and runs the governance statements you approve; it does not monitor continuously.
 
 ### Can I integrate with CI/CD?
-InterLock exposes a FastAPI backend (`/docs` lists endpoints), and the app itself is deployed through GitLab CI. Automating governance changes from your own pipelines through the API is possible but not a packaged feature.
+InterLock exposes a FastAPI backend (`/docs` lists endpoints), and the app itself is deployed through GitHub Actions. Automating governance changes from your own pipelines through the API is possible but not a packaged feature.
 
 ### Does it work as a Snowflake Native App?
 Yes: it is deployed as a container-based (SPCS) Native App; see [SPCS_DEPLOYMENT_GUIDE.md](../deployment/SPCS_DEPLOYMENT_GUIDE.md). The container runs FastAPI and serves the React app; the SPCS service specification (`service_spec.yml`) and the `start_service` procedure in `setup_script.sql` are not yet validated against a live account.

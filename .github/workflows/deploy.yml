@@ -1,0 +1,82 @@
+# GitHub Actions pipeline for InterLock SPCS deployment (Dev + Prod).
+#
+# `deploy-app-package.py` builds and pushes the Docker image itself as part of
+# the deploy step, so this pipeline only needs a deploy job per environment
+# (no separate build job).
+#
+# Setup: in GitHub, create two Environments (Settings > Environments) and add
+# these as environment secrets:
+#
+# `development` (deploys on push to dev-layer):
+#    - SNOWFLAKE_CONNECTION_DEV
+#    - SNOWFLAKE_PASSWORD_DEV
+#
+# `production` (deploys on push to main):
+#    - SNOWFLAKE_CONNECTION_PROD
+#    - SNOWFLAKE_PASSWORD_PROD
+#    - Add "Required reviewers" so the prod job waits for manual approval.
+#
+# OPTIONAL (repository variable):
+#    - DOCKERFILE_PATH (default: Dockerfile)
+
+name: Deploy
+
+on:
+  push:
+    branches:
+      - dev-layer
+      - main
+
+permissions:
+  contents: read
+
+env:
+  DOCKERFILE_PATH: ${{ vars.DOCKERFILE_PATH || 'Dockerfile' }}
+
+jobs:
+  deploy_dev:
+    if: github.ref == 'refs/heads/dev-layer'
+    runs-on: ubuntu-latest
+    environment: development
+    concurrency: deploy-dev
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install --no-cache-dir snowflake-connector-python
+      - name: Deploy InterLock to DEV Snowflake
+        env:
+          SNOWFLAKE_PASSWORD: ${{ secrets.SNOWFLAKE_PASSWORD_DEV }}
+        run: |
+          python deploy-app-package.py \
+            --connection "${{ secrets.SNOWFLAKE_CONNECTION_DEV }}" \
+            --environment dev \
+            --dockerfile "$DOCKERFILE_PATH"
+          echo "Dev deployment successful: app INTERLOCK_DEV, package INTERLOCK_DEV_PKG"
+
+  deploy_prod:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Manual approval: configure required reviewers on the `production` environment.
+    environment:
+      name: production
+      url: https://app.snowflake.com
+    concurrency: deploy-prod
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install --no-cache-dir snowflake-connector-python
+      - name: Deploy InterLock to PROD Snowflake
+        env:
+          SNOWFLAKE_PASSWORD: ${{ secrets.SNOWFLAKE_PASSWORD_PROD }}
+        run: |
+          python deploy-app-package.py \
+            --connection "${{ secrets.SNOWFLAKE_CONNECTION_PROD }}" \
+            --environment prod \
+            --dockerfile "$DOCKERFILE_PATH"
+          echo "Prod deployment successful: app INTERLOCK, package INTERLOCK_PKG"

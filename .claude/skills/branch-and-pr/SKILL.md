@@ -1,14 +1,14 @@
 ---
 name: branch-and-pr
-description: Create a correctly named branch from dev-layer, commit, and push with a GitLab merge request targeting dev-layer, following the repo's feat/* / fix/* → dev-layer → main flow. User-invoked only because it commits and pushes.
-argument-hint: "<feat|fix> <short-description>  |  open-mr"
+description: Create a correctly named branch from dev-layer, commit, and push with a GitHub pull request targeting dev-layer, following the repo's feat/* / fix/* → dev-layer → main flow. User-invoked only because it commits and pushes.
+argument-hint: "<feat|fix> <short-description>  |  open-pr"
 disable-model-invocation: true
-allowed-tools: Bash(git status *), Bash(git diff *), Bash(git log *), Bash(git branch *), Bash(git fetch *), Bash(git checkout *), Bash(git switch *), Bash(git add *), Bash(git commit *), Bash(.claude/skills/pre-pr-check/run_checks.sh *)
+allowed-tools: Bash(git status *), Bash(git diff *), Bash(git log *), Bash(git branch *), Bash(git fetch *), Bash(git checkout *), Bash(git switch *), Bash(git add *), Bash(git commit *), Bash(gh auth status), Bash(.claude/skills/pre-pr-check/run_checks.sh *)
 ---
 
-# Branch, commit, merge request
+# Branch, commit, pull request
 
-The remote is **GitLab** (`origin`); no `gh`/`glab` CLI is installed. Merge requests are opened with push options. Flow: `feat/*`|`fix/*` → **`dev-layer`** (auto-deploys to Dev) → **`main`** (manual deploy to Prod). Never target `main` from a feature branch; never push to `dev-layer` or `main` directly.
+The remote is **GitHub** (`origin`); pull requests are opened with the `gh` CLI (check `gh auth status` first). Flow: `feat/*`|`fix/*` → **`dev-layer`** (auto-deploys to Dev) → **`main`** (manual deploy to Prod). Never target `main` from a feature branch; never push to `dev-layer` or `main` directly.
 
 Input: `$ARGUMENTS`
 
@@ -25,21 +25,22 @@ Input: `$ARGUMENTS`
 - One focused change per branch/PR; don't bundle unrelated refactors. Stage explicit paths, never `git add -A`; never stage `.env`, credentials, or `.claude/settings.local.json`.
 - Message style (matches history): `type: lowercase imperative summary` (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`), body explains **why**. Append the attribution trailer your environment specifies.
 
-## Open the merge request (outward-facing: confirm first)
+## Open the pull request (outward-facing: confirm first)
 
-Show the user the branch, the commit list (`git log --oneline origin/dev-layer..HEAD`) and the drafted MR title/description, then ask for approval before pushing. On approval:
+Show the user the branch, the commit list (`git log --oneline origin/dev-layer..HEAD`) and the drafted PR title/description, then ask for approval before pushing. On approval:
 
 ```bash
-git push -u origin HEAD \
-  -o merge_request.create \
-  -o merge_request.target=dev-layer \
-  -o "merge_request.title=<type>: <summary>" \
-  -o "merge_request.description=<description>"
+git push -u origin HEAD
+gh pr create --base dev-layer \
+  --title "<type>: <summary>" \
+  --body-file - <<'EOF'
+<description>
+EOF
 ```
 
-(`open-mr` as the argument means the branch is already committed: skip straight to this step.)
+(`open-pr` as the argument means the branch is already committed: skip straight to this step.)
 
-### MR description (explain *why*, not just what)
+### PR description (explain *why*, not just what)
 
 ```
 ## Why
@@ -58,4 +59,4 @@ git push -u origin HEAD \
 <migrations / control-table changes, new env vars, anything deployed to Dev that needs checking>
 ```
 
-After the MR merges, Dev deploys automatically (`deploy_dev`); remind the user to verify in `INTERLOCK_DEV` before promoting `dev-layer` → `main` (that MR, and the manual `deploy_prod` job, are the user's call; do not open it unasked).
+After the PR merges, Dev deploys automatically (`deploy_dev`); remind the user to verify in `INTERLOCK_DEV` before promoting `dev-layer` → `main` (that PR, and approving the `deploy_prod` run, are the user's call; do not open it unasked).

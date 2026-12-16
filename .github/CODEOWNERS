@@ -1,0 +1,13 @@
+# Code owners are requested for review automatically.
+# TODO: replace @InterWorks/interlock-maintainers with the real GitHub user(s)/team.
+# (Require "review from Code Owners" in branch protection to enforce it.)
+
+*                          @InterWorks/interlock-maintainers
+
+# Deployment and customer-install surface
+/.github/                  @InterWorks/CatSealey
+/deploy-app-package.py     @InterWorks/CatSealey
+/setup_script.sql          @InterWorks/CatSealey
+/service_spec.yml          @InterWorks/CatSealey
+/Dockerfile                @InterWorks/CatSealey
+/src/infrastructure/persistence/control_schema_spec.py @InterWorks/CatSealey

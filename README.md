@@ -55,7 +55,7 @@ InterLock is an enterprise governance platform for cloud data platforms that run
 ├── manifest.yml                # Native App configuration, permissions, metadata
 ├── service_spec.yml             # SPCS service specification for the container
 ├── Dockerfile                   # Builds the React app and runs the FastAPI server
-└── .gitlab-ci.yml                # CI/CD (dev/prod deploy pipelines)
+└── .github/workflows/deploy.yml  # CI/CD (dev/prod deploy pipelines)
 ```
 
 ---
@@ -140,9 +140,9 @@ main         # production — protected, deploys INTERLOCK / INTERLOCK_PKG
 ```
 
 1. Branch from `dev-layer`, naming it `feat/<short-description>` or `fix/<short-description>`.
-2. Open a merge request back into `dev-layer`. Once merged, the `deploy_dev` job in `.gitlab-ci.yml` deploys automatically to the Development Snowflake environment (`INTERLOCK_DEV`).
-3. Verify the change in dev, then open a merge request from `dev-layer` into `main`.
-4. Merging into `main` makes the `deploy_prod` job available in **CI/CD → Pipelines**; it requires a manual trigger (`when: manual`) before it deploys to Production (`INTERLOCK`).
+2. Open a pull request back into `dev-layer`. Once merged, the `deploy_dev` job in `.github/workflows/deploy.yml` deploys automatically to the Development Snowflake environment (`INTERLOCK_DEV`).
+3. Verify the change in dev, then open a pull request from `dev-layer` into `main`.
+4. Merging into `main` starts the `deploy_prod` job in **Actions**; it waits for a reviewer to approve (the `production` environment) before it deploys to Production (`INTERLOCK`).
 
 See [docs/deployment/CI_CD_SETUP.md](docs/deployment/CI_CD_SETUP.md) for full setup and troubleshooting.
 

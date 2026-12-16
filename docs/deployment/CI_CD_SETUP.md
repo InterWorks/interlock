@@ -1,13 +1,13 @@
 # CI/CD Setup Guide
 
-How InterLock is deployed to Snowflake (SPCS) from GitLab CI, with separate dev and prod environments. The pipeline is [.gitlab-ci.yml](../../.gitlab-ci.yml); the deploy logic is [deploy-app-package.py](../../deploy-app-package.py). For a one-page summary see [CI_CD_QUICK_REFERENCE.md](CI_CD_QUICK_REFERENCE.md).
+How InterLock is deployed to Snowflake (SPCS) from GitHub Actions, with separate dev and prod environments. The workflow is [.github/workflows/deploy.yml](../../.github/workflows/deploy.yml); the deploy logic is [deploy-app-package.py](../../deploy-app-package.py). For a one-page summary see [CI_CD_QUICK_REFERENCE.md](CI_CD_QUICK_REFERENCE.md).
 
 > Snowflake is the only deployment target today. Other platforms (e.g. Databricks) will need their own deploy path; see [ADDING_A_DATABASE_PROVIDER.md](../getting-started/ADDING_A_DATABASE_PROVIDER.md).
 
 ## Branching and deployment flow
 
 ```
-feat/* ──MR──► dev-layer ──MR──► main
+feat/* ──PR──► dev-layer ──PR──► main
                   │                 │
           deploy_dev (auto)   deploy_prod (manual)
                   │                 │
@@ -16,32 +16,33 @@ feat/* ──MR──► dev-layer ──MR──► main
 
 | Branch | Job | Trigger | Result |
 |---|---|---|---|
-| `dev-layer` | `deploy_dev` | Automatic after merge | Deploys `INTERLOCK_DEV` |
-| `main` | `deploy_prod` | Manual (play button in **CI/CD → Pipelines**) | Deploys `INTERLOCK` |
+| `dev-layer` | `deploy_dev` | Automatic on push | Deploys `INTERLOCK_DEV` |
+| `main` | `deploy_prod` | Manual approval (required reviewers on the `production` environment) | Deploys `INTERLOCK` |
 
-Feature branches (`feat/*`) are not deployed by CI. Merge requests target `dev-layer`; once verified in dev, a merge request from `dev-layer` to `main` promotes the change.
+Feature branches (`feat/*`) are not deployed by CI. Pull requests target `dev-layer`; once verified in dev, a pull request from `dev-layer` to `main` promotes the change.
 
-## GitLab setup
+## GitHub setup
 
-### 1. CI/CD variables
+### 1. Environments and secrets
 
-**Settings → CI/CD → Variables**, all **Masked**, and **Protected** so they are only exposed to protected branches:
+**Settings → Environments**: create `development` and `production`, and add these as **environment secrets** (they are only exposed to jobs that deploy to that environment):
 
-| Key | Used by |
-|---|---|
-| `SNOWFLAKE_CONNECTION_DEV` | `deploy_dev` (`--connection`) |
-| `SNOWFLAKE_PASSWORD_DEV` | dev registry login |
-| `SNOWFLAKE_CONNECTION_PROD` | `deploy_prod` (`--connection`) |
-| `SNOWFLAKE_PASSWORD_PROD` | prod registry login |
-| `DOCKERFILE_PATH` (optional) | Defaults to `Dockerfile` |
+| Environment | Secret | Used by |
+|---|---|---|
+| `development` | `SNOWFLAKE_CONNECTION_DEV` | `deploy_dev` (`--connection`) |
+| `development` | `SNOWFLAKE_PASSWORD_DEV` | dev registry login |
+| `production` | `SNOWFLAKE_CONNECTION_PROD` | `deploy_prod` (`--connection`) |
+| `production` | `SNOWFLAKE_PASSWORD_PROD` | prod registry login |
 
-Protect `dev-layer` and `main` as protected branches so protected variables are available to them.
+Optionally set a `DOCKERFILE_PATH` repository variable (**Settings → Secrets and variables → Actions → Variables**); it defaults to `Dockerfile`.
+
+On the `production` environment, enable **Required reviewers** (this is what makes `deploy_prod` wait for manual approval) and restrict deployment branches to `main`. Restrict `development` to `dev-layer`.
 
 ### 2. Branch protection
 
-**Settings → Repository → Protected branches**:
-- `dev-layer`: merge by Maintainers, 1+ approval.
-- `main`: push by Maintainers only, 2+ approvals, pipelines must succeed.
+**Settings → Branches** (or **Rules → Rulesets**):
+- `dev-layer`: require a pull request, 1+ approval, no direct pushes.
+- `main`: require a pull request, 2+ approvals, no direct pushes.
 
 ## How the deploy script reads configuration
 
@@ -58,11 +59,11 @@ Account, user, warehouse and role come from the named connection profile, not fr
 
 ### Known pipeline gaps
 
-These are in `.gitlab-ci.yml` today and should be fixed before relying on the pipeline:
+Points 1 and 3 are handled by `.github/workflows/deploy.yml` (it maps `SNOWFLAKE_PASSWORD_DEV`/`_PROD` onto `SNOWFLAKE_PASSWORD`, and GitHub-hosted runners include Docker). The rest should be fixed before relying on the pipeline:
 
-1. **Password variable name.** The script requires `SNOWFLAKE_PASSWORD`, but the pipeline only defines `SNOWFLAKE_PASSWORD_DEV` / `_PROD`. Each job needs `SNOWFLAKE_PASSWORD: $SNOWFLAKE_PASSWORD_DEV` (or `_PROD`) in its `variables:`.
-2. **Connection profile.** `--connection` expects a profile name in `~/.snowflake/config.toml`, which does not exist on a fresh runner. The runner needs a config file (for example written from a file-type CI variable) or the script needs to accept connection parameters directly.
-3. **Docker.** The jobs run in `python:3.11-slim`, which has no Docker CLI or daemon, but the script runs `docker build` and `docker push`. The jobs need Docker-in-Docker or a runner with Docker access.
+1. **Password variable name (handled).** The script requires `SNOWFLAKE_PASSWORD`; each job sets it from `secrets.SNOWFLAKE_PASSWORD_DEV` / `_PROD`.
+2. **Connection profile.** `--connection` expects a profile name in `~/.snowflake/config.toml`, which does not exist on a fresh runner. The workflow needs a step that writes a config file (for example from a secret) or the script needs to accept connection parameters directly.
+3. **Docker (handled).** The script runs `docker build` and `docker push`; `ubuntu-latest` runners include Docker.
 4. **Application package.** The script creates a database named after the package and then runs `CREATE APPLICATION ... FROM APPLICATION PACKAGE`; it does not create an application package. Confirm this works end to end in a real account.
 
 ## Environments
@@ -78,10 +79,10 @@ These are in `.gitlab-ci.yml` today and should be fixed before relying on the pi
 git checkout dev-layer && git pull origin dev-layer
 git checkout -b feat/my-feature
 # ...work, commit...
-git push origin feat/my-feature      # open a merge request targeting dev-layer
+git push origin feat/my-feature      # open a pull request targeting dev-layer
 ```
 
-After merge to `dev-layer`, `deploy_dev` runs; test in `INTERLOCK_DEV`. Then open a merge request `dev-layer` → `main`, and after merge trigger `deploy_prod` manually.
+After merge to `dev-layer`, `deploy_dev` runs; test in `INTERLOCK_DEV`. Then open a pull request `dev-layer` → `main`, and after merge approve the `deploy_prod` run in **Actions**.
 
 To deploy from your own machine instead of CI, see [SPCS_QUICKSTART.md](SPCS_QUICKSTART.md).
 
@@ -89,18 +90,18 @@ To deploy from your own machine instead of CI, see [SPCS_QUICKSTART.md](SPCS_QUI
 
 | Symptom | Likely cause / fix |
 |---|---|
-| `SNOWFLAKE_PASSWORD environment variable not set` | The pipeline does not map `SNOWFLAKE_PASSWORD_DEV`/`_PROD` to `SNOWFLAKE_PASSWORD` (see gap 1) |
+| `SNOWFLAKE_PASSWORD environment variable not set` | The secret is missing from the `development`/`production` environment, or the job isn't using that environment |
 | Connection / profile errors | No matching profile in `~/.snowflake/config.toml` on the runner (gap 2) |
-| `docker: command not found` | Runner image has no Docker (gap 3) |
+| `docker: command not found` | Only on self-hosted runners without Docker |
 | Registry authentication denied | Wrong password, or wrong account/user in the connection profile |
-| Dev job doesn't run | You didn't merge to `dev-layer`; the job is restricted by `only: dev-layer` |
-| Prod job stuck | By design: `deploy_prod` is `when: manual` |
-| Variables missing in job | Variable is Protected but the branch is not protected |
+| Dev job doesn't run | You didn't merge to `dev-layer`; the workflow only runs on pushes to `dev-layer` |
+| Prod job stuck | By design: waiting for required-reviewer approval on the `production` environment |
+| Secrets missing in job | Secret was added at repository level but the job reads it from an environment, or the branch isn't allowed to deploy to that environment |
 
 ## Security checklist
 
-- [ ] Variables are Masked and Protected
+- [ ] Secrets are environment-scoped, with deployment branches restricted
 - [ ] `.env` files and passwords are never committed
 - [ ] Separate credentials for dev and prod
 - [ ] Credentials rotated regularly
-- [ ] `main` requires 2 approvals; `deploy_prod` stays manual
+- [ ] `main` requires 2 approvals; `deploy_prod` keeps required reviewers

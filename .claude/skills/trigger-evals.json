@@ -255,7 +255,7 @@
       "should_trigger": true
     },
     {
-      "query": "what's the branch naming convention for MRs?",
+      "query": "what's the branch naming convention for PRs?",
       "should_trigger": false
     },
     {
@@ -273,7 +273,7 @@
   ],
   "branch-and-pr": [
     {
-      "query": "open a merge request for this work",
+      "query": "open a pull request for this work",
       "should_trigger": true
     },
     {
@@ -285,7 +285,7 @@
       "should_trigger": true
     },
     {
-      "query": "push this and create the MR to dev-layer",
+      "query": "push this and create the PR to dev-layer",
       "should_trigger": true
     },
     {
@@ -293,7 +293,7 @@
       "should_trigger": false
     },
     {
-      "query": "explain how the GitLab pipeline stages work",
+      "query": "explain how the GitHub Actions workflow jobs work",
       "should_trigger": false
     },
     {
