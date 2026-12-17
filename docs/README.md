@@ -22,6 +22,8 @@ docs) lives in the gitignored `Documentation/` folder and is not part of this in
 
 - [deployment/CI_CD_SETUP.md](deployment/CI_CD_SETUP.md) - GitFlow branching and CI/CD setup
 - [deployment/CI_CD_QUICK_REFERENCE.md](deployment/CI_CD_QUICK_REFERENCE.md) - quick reference for the above
+- [deployment/SNOWFLAKE_CI_SETUP.sql](deployment/SNOWFLAKE_CI_SETUP.sql) - one-time Snowflake warehouse, role and user for CI (dev and prod)
+- [deployment/DISTRIBUTION_OPTIONS.md](deployment/DISTRIBUTION_OPTIONS.md) - how clients get and use InterLock (Snowflake, Databricks, hosted): options and open decisions
 - [deployment/SPCS_DEPLOYMENT_GUIDE.md](deployment/SPCS_DEPLOYMENT_GUIDE.md) - deploying InterLock to Snowflake via SPCS
 - [deployment/SPCS_QUICKSTART.md](deployment/SPCS_QUICKSTART.md) - quick reference for SPCS deployment
 

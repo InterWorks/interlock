@@ -1,13 +1,13 @@
 # SPCS service specification for the InterLock container (FastAPI + built React SPA).
 #
-# UNTESTED against a live Snowflake account. The image path must match the
-# repository that deploy-app-package.py pushes to (prod values shown; dev uses
-# INTERLOCK_DEV_PKG / interlock_dev_images). Native Apps require this path to be
-# fixed per application-package version, so confirm it before release.
+# UNTESTED against a live Snowflake account. This file is a template: the
+# __IMAGE_PATH__ placeholder is replaced by deploy-app-package.py with the image path
+# for the environment being deployed (dev and prod use different image databases).
+# Native Apps require the path to be fixed per application-package version.
 spec:
   containers:
     - name: interlock
-      image: /interlock_pkg/interlock_app_src/interlock_images/interlock_images:latest
+      image: __IMAGE_PATH__
       readinessProbe:
         port: 8000
         path: /health

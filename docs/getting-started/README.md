@@ -8,7 +8,7 @@ InterLock is a governance control plane for cloud data platforms: role-based acc
 |---|---|
 | Run the app locally (FastAPI + React) | [QUICKSTART.md](./QUICKSTART.md) |
 | Connect it to a real Snowflake account | [LOCAL_SETUP.md](./LOCAL_SETUP.md) |
-| Set up, branch, and deploy as a developer | [GETTING_STARTED.md](./GETTING_STARTED.md) |
+| Understand local vs dev vs prod, and set up, branch and deploy as a developer | [GETTING_STARTED.md](./GETTING_STARTED.md) |
 | Understand what it does and how it is built | [INTERLOCK_OVERVIEW.md](./INTERLOCK_OVERVIEW.md), [../ARCHITECTURE.md](../ARCHITECTURE.md) |
 | Get answers to common questions | [FAQ.md](./FAQ.md) |
 | Add support for another database platform | [ADDING_A_DATABASE_PROVIDER.md](./ADDING_A_DATABASE_PROVIDER.md) |

@@ -1,0 +1,23 @@
+# Native App manifest for InterLock (container app).
+#
+# __IMAGE_PATH__ is replaced by deploy-app-package.py with the environment's image path
+# (for example /interlock_dev_img/images/interlock_dev_images/interlock_dev_images:latest).
+# UNTESTED against a live Snowflake account.
+manifest_version: 1
+
+artifacts:
+  setup_script: setup_script.sql
+  readme: README.md
+  container_services:
+    images:
+      - __IMAGE_PATH__
+    uses_gpu: false
+  default_web_endpoint:
+    service: interlock_core.interlock_service
+    endpoint: ui
+
+privileges:
+  - CREATE COMPUTE POOL:
+      description: "Run the InterLock container service on a compute pool"
+  - BIND SERVICE ENDPOINT:
+      description: "Expose the InterLock web interface to signed-in Snowflake users"

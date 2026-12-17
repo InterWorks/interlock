@@ -1,27 +1,27 @@
 # CI/CD Quick Reference
 
-Full detail, including known pipeline gaps: [CI_CD_SETUP.md](CI_CD_SETUP.md).
+Full detail, including the setup checklist and known pipeline gaps: [CI_CD_SETUP.md](CI_CD_SETUP.md). Snowflake role/user/warehouse SQL: [SNOWFLAKE_CI_SETUP.sql](SNOWFLAKE_CI_SETUP.sql).
 
 ## Flow
 
 ```
 feat/*  ──PR──►  dev-layer  ──PR──►  main
                     │                  │
-             deploy_dev (auto)   deploy_prod (manual)
+             deploy_dev (auto)   deploy_prod (approval)
                     ▼                  ▼
              INTERLOCK_DEV         INTERLOCK
 ```
 
 ## GitHub environment secrets (Settings → Environments → `development` / `production`)
 
-| Dev | Prod |
-|---|---|
-| `SNOWFLAKE_CONNECTION_DEV` | `SNOWFLAKE_CONNECTION_PROD` |
-| `SNOWFLAKE_PASSWORD_DEV` | `SNOWFLAKE_PASSWORD_PROD` |
+| | Dev | Prod |
+|---|---|---|
+| Required | `SNOWFLAKE_ACCOUNT_DEV`, `SNOWFLAKE_USER_DEV`, `SNOWFLAKE_PASSWORD_DEV` | `SNOWFLAKE_ACCOUNT_PROD`, `SNOWFLAKE_USER_PROD`, `SNOWFLAKE_PASSWORD_PROD` |
+| Optional | `SNOWFLAKE_ROLE_DEV`, `SNOWFLAKE_WAREHOUSE_DEV` | `SNOWFLAKE_ROLE_PROD`, `SNOWFLAKE_WAREHOUSE_PROD` |
 
 Optional: `DOCKERFILE_PATH` repository variable (default `Dockerfile`).
 
-The deploy script itself reads `SNOWFLAKE_PASSWORD`; the workflow maps the `_DEV`/`_PROD` secret onto it for each job.
+The workflow writes these into a `dev-interlock` / `prod-interlock` profile in `~/.snowflake/connections.toml` and sets `SNOWFLAKE_PASSWORD` for the registry login.
 
 ## Common commands
 
@@ -32,15 +32,15 @@ git push origin feat/my-feature        # then open a PR targeting dev-layer
 
 # Deploy from your machine
 export SNOWFLAKE_PASSWORD="..."
-python deploy-app-package.py --connection <profile> --environment dev
+python deploy-app-package.py --connection developer-testing --environment dev   # testing only; prod deploys via CI
 ```
 
 ## Environments
 
-| | App | Package DB | Image repo | Trigger |
+| | App | Application package | Image repo | Trigger |
 |---|---|---|---|---|
-| dev | `INTERLOCK_DEV` | `INTERLOCK_DEV_PKG` | `interlock_dev_images` | Auto on merge to `dev-layer` |
-| prod | `INTERLOCK` | `INTERLOCK_PKG` | `interlock_images` | Manual approval on `main` (required reviewers) |
+| dev | `INTERLOCK_DEV` | `INTERLOCK_DEV_PKG` | `INTERLOCK_DEV_IMG.IMAGES.interlock_dev_images` | Auto on merge to `dev-layer` |
+| prod | `INTERLOCK` | `INTERLOCK_PKG` | `INTERLOCK_IMG.IMAGES.interlock_images` | Manual approval on `main` (required reviewers) |
 
 ## Checking a deployment
 
@@ -50,4 +50,4 @@ python deploy-app-package.py --connection <profile> --environment dev
 
 - **Dev job didn't run:** you must merge to `dev-layer`, not `main`.
 - **Prod job waiting:** the `production` environment requires reviewer approval; approve the run in **Actions**.
-- **Profile not found / app package errors:** see the known pipeline gaps in CI_CD_SETUP.md.
+- **Missing secret / app package errors:** see the known pipeline gaps in CI_CD_SETUP.md.

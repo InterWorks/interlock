@@ -8,10 +8,10 @@ How InterLock is deployed to Snowflake as a container-based Native App using Sno
 
 - Docker (20.10+) installed and running
 - Python 3.11+ with `snowflake-connector-python` (installed via `snowflake-snowpark-python` in `requirements.txt`)
-- A named connection profile in `~/.snowflake/config.toml`:
+- A named connection profile in `~/.snowflake/connections.toml`:
 
   ```toml
-  [personal-testing]
+  [developer-testing]
   account = "xy12345.us-east-1"
   user = "your_username"
   password = "your_password"
@@ -22,35 +22,46 @@ How InterLock is deployed to Snowflake as a container-based Native App using Sno
 
 ## What happens on deploy
 
+A container Native App has three parts: the image, the app files and the application. The deploy builds each in turn.
+
 ```
-Your machine                                  Snowflake account
-────────────                                  ─────────────────
+Your machine / CI                    Snowflake account (provider)
+─────────────────                    ────────────────────────────
 docker build  ──►  interlock image
-docker push   ──────────────────────────►  Image repository
-                                              <PKG>.INTERLOCK_APP_SRC.<repo>
-                                                   │
-                                      CREATE APPLICATION <APP>
-                                      FROM APPLICATION PACKAGE <PKG>
-                                      USING '@<PKG>.INTERLOCK_APP_SRC.<repo>'
+docker push   ───────────────────►  <IMG_DB>.IMAGES.<repo>      (image repository)
+render + PUT  ───────────────────►  <PKG>.INTERLOCK_APP_SRC.STAGE
+ manifest.yml, README.md,            (inside application package <PKG>)
+ setup_script.sql, service/service_spec.yml
+                                     CREATE APPLICATION <APP>
+                                     FROM APPLICATION PACKAGE <PKG>
+                                     USING '@<PKG>.INTERLOCK_APP_SRC.STAGE'
 ```
 
-`python deploy-app-package.py --connection <profile> --environment dev|prod` performs, in order:
+`python deploy-app-package.py --connection developer-testing --environment dev` (what CI runs, with `dev-interlock`/`dev` or `prod-interlock`/`prod`) performs, in order:
 
-1. Create the package database, the `INTERLOCK_APP_SRC` schema and the image repository, and look up the repository URL.
-2. Read the current account and user, then log Docker in to the Snowflake registry using `SNOWFLAKE_PASSWORD`.
-3. Build the image from the Dockerfile and push it to the repository.
-4. Drop and recreate the application from the package.
-5. Grant `INTERLOCK_APP_PUBLIC` to ACCOUNTADMIN.
+1. Create the image database, the `IMAGES` schema and the image repository, and look up the repository URL.
+2. Create the application package, the `INTERLOCK_APP_SRC` schema and a `STAGE` inside it. Grant the package read access to the image repository.
+3. Read the current account and user, then log Docker in to the Snowflake registry using `SNOWFLAKE_PASSWORD`.
+4. Build the image (always `linux/amd64`, which is what Snowflake runs, even on an Apple-silicon Mac) and push it.
+5. Fill the image path into `app/manifest.yml` and `service_spec.yml`, then upload them with `app/README.md` and `setup_script.sql` to the stage.
+6. Drop and recreate the application from the staged files, and grant `INTERLOCK_APP_PUBLIC` to ACCOUNTADMIN.
 
 | | dev | prod |
 |---|---|---|
-| Package database | `INTERLOCK_DEV_PKG` | `INTERLOCK_PKG` |
+| Application package | `INTERLOCK_DEV_PKG` | `INTERLOCK_PKG` |
+| Image database | `INTERLOCK_DEV_IMG` | `INTERLOCK_IMG` |
 | Image repository | `interlock_dev_images` | `interlock_images` |
 | Application | `INTERLOCK_DEV` | `INTERLOCK` |
 
-Options: `--connection` (`SNOWFLAKE_CONNECTION`, default `personal-testing`), `--environment` (`DEPLOY_ENV`, default `dev`), `--dockerfile` (`DOCKERFILE_PATH`, default `Dockerfile`). `SNOWFLAKE_PASSWORD` must be set.
+The image path differs between environments because it contains the image database name, which is why `app/manifest.yml` and `service_spec.yml` are templates. Each holds an `__IMAGE_PATH__` placeholder.
 
-The deploy recreates the application each run, so redeploying replaces the installed app.
+Options: `--connection` (`SNOWFLAKE_CONNECTION`, default `developer-testing`), `--environment` (`DEPLOY_ENV`, default `dev`), `--dockerfile` (`DOCKERFILE_PATH`, default `Dockerfile`). `SNOWFLAKE_PASSWORD` must be set.
+
+An application installed straight from staged files cannot be upgraded in place, so each deploy drops and recreates it. That is fine for dev. Versioned upgrades for prod are a later step (see [DISTRIBUTION_OPTIONS.md](DISTRIBUTION_OPTIONS.md)).
+
+> **If an earlier deploy created `INTERLOCK_DEV_PKG` or `INTERLOCK_PKG` as a plain database,** the new deploy cannot create an application package with that name. Drop the old database first (`DROP DATABASE INTERLOCK_DEV_PKG;`). The old deploy never produced a working app, so nothing is lost.
+
+**Not yet verified:** none of this has run against a live account. The statements follow Snowflake's container Native App documentation, but the grants that let the package read the image, the `default_web_endpoint` entry and the `PUT` upload are the most likely places for a first deploy to fail. Send the error from the deploy log if it does.
 
 ## The container image
 

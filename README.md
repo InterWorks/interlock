@@ -63,7 +63,7 @@ InterLock is an enterprise governance platform for cloud data platforms that run
 ## Prerequisites
 
 - **Python 3.11+** (backend) — CI targets 3.11; local dev has been run on 3.13
-- **Node.js 18+** and npm (frontend)
+- **Node.js 22+** and npm (frontend)
 - A **Snowflake account** (the first supported platform) with rights to create databases/schemas and install Native Apps (for full end-to-end use)
 
 ---
@@ -72,11 +72,13 @@ InterLock is an enterprise governance platform for cloud data platforms that run
 
 ### Backend (FastAPI)
 
+New here? [docs/getting-started/GETTING_STARTED.md](docs/getting-started/GETTING_STARTED.md) explains the three ways InterLock runs (local, dev, prod) and how to set up each.
+
 ```bash
 git clone <repo-url>
 cd interlock
 pip install -r requirements.txt
-export SNOWFLAKE_CONNECTION=<profile>   # a profile in ~/.snowflake/config.toml (or set SNOWFLAKE_ACCOUNT/USER/PASSWORD/...)
+export SNOWFLAKE_CONNECTION=developer-testing   # a profile in ~/.snowflake/connections.toml (or set SNOWFLAKE_ACCOUNT/USER/PASSWORD/...)
 python -m src.api.main        # http://localhost:8000 (API docs at /docs)
 ```
 

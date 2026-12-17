@@ -23,10 +23,10 @@ pip install -r requirements.txt
 
 The app's Snowflake client reads its connection from environment variables when it is not running inside Snowflake. **They must be set before the backend starts**: with none set, queries fail with `Default connection with name 'default' cannot be found`.
 
-**Option A: a named profile** from `~/.snowflake/config.toml` (the same profiles `deploy-app-package.py` uses):
+**Option A: a named profile** from `~/.snowflake/connections.toml` (the same profiles `deploy-app-package.py` uses):
 
 ```bash
-export SNOWFLAKE_CONNECTION="personal-testing"
+export SNOWFLAKE_CONNECTION="developer-testing"
 ```
 
 **Option B: individual settings** (these override values from the profile if both are set):

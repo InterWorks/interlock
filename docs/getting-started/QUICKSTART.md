@@ -13,8 +13,8 @@ Run the FastAPI backend and React frontend locally.
 The backend reads its connection from the environment. Pick one:
 
 ```bash
-# Option A: a named profile from ~/.snowflake/config.toml (simplest)
-export SNOWFLAKE_CONNECTION="personal-testing"     # your profile name
+# Option A: a named profile from ~/.snowflake/connections.toml (simplest)
+export SNOWFLAKE_CONNECTION="developer-testing"     # your profile name
 
 # Option B: individual settings
 export SNOWFLAKE_ACCOUNT="xy12345.us-east-1" SNOWFLAKE_USER="your_user" \
