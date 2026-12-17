@@ -2,6 +2,7 @@
 
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -25,27 +26,35 @@ deploy = _load()
 class _Cursor:
     """Records executed SQL; SHOW IMAGE REPOSITORIES returns one repository row."""
 
-    def __init__(self, repo_name="interlock_dev_images"):
+    # Column order as SHOW IMAGE REPOSITORIES returns it; Snowflake upper-cases the name.
+    description = [
+        ("created_on",), ("name",), ("database_name",), ("schema_name",),
+        ("repository_url",), ("owner",), ("owner_role_type",), ("comment",),
+    ]
+
+    def __init__(self, repo_name="INTERLOCK_DEV_IMAGES"):
+        """Starts with no recorded SQL and one repository row."""
         self.sql = []
-        url = "acct.registry/interlock_dev_img/images/repo"
-        self._rows = [(None, repo_name, None, None, None, url)]
+        url = "acct.registry.snowflakecomputing.com/interlock_dev_img/images/interlock_dev_images"
+        self._rows = [(None, repo_name, "INTERLOCK_DEV_IMG", "IMAGES", url, "ROLE", "ROLE", "")]
 
     def execute(self, statement):
+        """Records the statement instead of running it."""
         self.sql.append(statement)
 
     def __iter__(self):
+        """Iterates the canned SHOW IMAGE REPOSITORIES rows."""
         return iter(self._rows)
 
 
-class _Conn:
-    def __init__(self):
-        self.cur = _Cursor()
-
-    def cursor(self):
-        return self.cur
+def _make_conn(cursor=None):
+    """Builds a fake connection whose cursor records the SQL it is given."""
+    cur = cursor or _Cursor()
+    return SimpleNamespace(cur=cur, cursor=lambda: cur)
 
 
 def test_image_path_is_lower_case_and_rooted():
+    """The image path is lower case and starts with the image database."""
     repo = "interlock_dev_images"
     assert deploy.image_path("INTERLOCK_DEV_IMG", "IMAGES", repo, repo, "latest") == (
         "/interlock_dev_img/images/interlock_dev_images/interlock_dev_images:latest"
@@ -53,6 +62,7 @@ def test_image_path_is_lower_case_and_rooted():
 
 
 def test_dev_and_prod_get_different_image_paths():
+    """Dev and prod point at different image databases."""
     dev = deploy.SPCSDeployer(None, "dev").manifest_image_path
     prod = deploy.SPCSDeployer(None, "prod").manifest_image_path
     assert dev != prod
@@ -61,6 +71,7 @@ def test_dev_and_prod_get_different_image_paths():
 
 
 def test_rendered_files_have_the_image_path_and_stay_valid_yaml(tmp_path):
+    """Rendering fills in the image path and leaves valid YAML."""
     path = "/interlock_dev_img/images/repo/repo:latest"
     rendered = deploy.render_app_files(ROOT, tmp_path, path)
 
@@ -75,6 +86,7 @@ def test_rendered_files_have_the_image_path_and_stay_valid_yaml(tmp_path):
 
 
 def test_manifest_matches_what_the_setup_script_creates():
+    """The manifest names a service, endpoint and spec path that really exist."""
     manifest = yaml.safe_load((ROOT / "app" / "manifest.yml").read_text(encoding="utf-8").replace(
         deploy.IMAGE_PATH_PLACEHOLDER, "/db/schema/repo/image:latest"))
     setup = (ROOT / "setup_script.sql").read_text(encoding="utf-8")
@@ -91,11 +103,13 @@ def test_manifest_matches_what_the_setup_script_creates():
 
 
 def test_missing_source_file_stops_the_upload(tmp_path):
+    """A missing app file raises instead of uploading a half-built package."""
     with pytest.raises(FileNotFoundError):
         deploy.render_app_files(tmp_path, tmp_path / "out", "/x")
 
 
 def test_template_without_placeholder_is_rejected(tmp_path):
+    """A template with no image placeholder is rejected."""
     for source, _ in deploy.APP_FILES:
         target = tmp_path / source
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -105,7 +119,8 @@ def test_template_without_placeholder_is_rejected(tmp_path):
 
 
 def test_package_setup_creates_a_real_application_package():
-    conn = _Conn()
+    """Setup creates an application package and stage, not a plain database."""
+    conn = _make_conn()
     deployer = deploy.SPCSDeployer(None, "dev")
 
     deployer.setup_image_repository(conn)
@@ -124,10 +139,12 @@ def test_package_setup_creates_a_real_application_package():
 
 
 def test_application_is_installed_from_the_stage():
-    conn = _Conn()
+    """The app is dropped, recreated from the staged files and granted its role."""
+    conn = _make_conn()
     deploy.SPCSDeployer(None, "dev").install_application(conn)
 
-    drop, create, grant = conn.cur.sql
+    assert len(conn.cur.sql) == 3
+    drop, create, grant = conn.cur.sql[0], conn.cur.sql[1], conn.cur.sql[2]
     assert drop == "DROP APPLICATION IF EXISTS INTERLOCK_DEV CASCADE;"
     assert create == (
         "CREATE APPLICATION INTERLOCK_DEV FROM APPLICATION PACKAGE INTERLOCK_DEV_PKG "
@@ -137,7 +154,8 @@ def test_application_is_installed_from_the_stage():
 
 
 def test_upload_puts_each_file_in_the_right_stage_folder():
-    conn = _Conn()
+    """Each rendered file is PUT to the stage root or the service folder."""
+    conn = _make_conn()
     deploy.SPCSDeployer(None, "prod").upload_app_files(conn)
 
     puts = conn.cur.sql
@@ -145,3 +163,22 @@ def test_upload_puts_each_file_in_the_right_stage_folder():
     assert all(s.startswith("PUT 'file://") and "OVERWRITE=TRUE" in s for s in puts)
     assert any("@INTERLOCK_PKG.INTERLOCK_APP_SRC.STAGE/service/ " in s for s in puts)
     assert any("@INTERLOCK_PKG.INTERLOCK_APP_SRC.STAGE/ " in s for s in puts)
+
+
+def test_registry_url_is_read_by_column_name_and_case_insensitively():
+    """The repository URL comes from the repository_url column, whatever the name's case."""
+    conn = _make_conn()
+
+    url = deploy.SPCSDeployer(None, "dev").setup_image_repository(conn)
+
+    assert url == (
+        "acct.registry.snowflakecomputing.com/interlock_dev_img/images/interlock_dev_images"
+    )
+
+
+def test_missing_repository_is_reported_with_its_name():
+    """A repository that is not listed raises an error naming it."""
+    conn = _make_conn(_Cursor(repo_name="SOMETHING_ELSE"))
+
+    with pytest.raises(RuntimeError, match="interlock_dev_images not found"):
+        deploy.SPCSDeployer(None, "dev").setup_image_repository(conn)
