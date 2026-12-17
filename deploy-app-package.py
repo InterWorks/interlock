@@ -171,22 +171,27 @@ class DockerBuilder:
 
 class SPCSRegistryAuthenticator:
     """Handles authentication with Snowflake's image registry."""
-    def __init__(self, account: str, user: str, password: str):
-        """Initialize the component."""
-        self.account = account
+    def __init__(self, registry_host: str, user: str, password: str):
+        """Initialize the component.
+
+        ``registry_host`` is the host part of the image repository URL (for example
+        ``org-account.registry.snowflakecomputing.com``). It is taken from Snowflake rather
+        than built from CURRENT_ACCOUNT(), which returns the account locator, and the
+        registry does not resolve under that name.
+        """
+        self.registry_host = registry_host
         self.user = user
         self.password = password
-        self.registry_url = f"{account}.registry.snowflakecomputing.com"
 
     def login(self) -> bool:
         """Authenticate Docker with Snowflake registry."""
-        Logger.info('Authenticating with Snowflake registry: %s', self.registry_url)
+        Logger.info('Authenticating with Snowflake registry: %s', self.registry_host)
         try:
-            # Use echo + pipe to avoid password in command history
+            # The password goes in on stdin with no shell, so special characters in it are
+            # safe and it never appears in the process list.
             result = subprocess.run(
-                f'echo "{self.password}" | '
-                f'docker login {self.registry_url} -u {self.user} --password-stdin',
-                shell=True,
+                ["docker", "login", self.registry_host, "-u", self.user, "--password-stdin"],
+                input=self.password,
                 capture_output=True,
                 text=True,
                 timeout=30,
@@ -233,6 +238,14 @@ def image_path(database: str, schema: str, repository: str, image: str, tag: str
     form, and the database is the *provider's* image database, so it differs per environment.
     """
     return f"/{database}/{schema}/{repository}/{image}:{tag}".lower()
+
+
+def registry_host_from_url(repository_url: str) -> str:
+    """Return the registry host from an image repository URL (everything before the first /)."""
+    host = repository_url.split("/", 1)[0].strip()
+    if not host:
+        raise RuntimeError(f"Could not read a registry host from {repository_url!r}")
+    return host
 
 
 def render_app_files(repo_root: Path, dest: Path, path_for_image: str) -> list[tuple[Path, str]]:
@@ -378,19 +391,14 @@ class SPCSDeployer:
             registry_url = self.setup_image_repository(conn)
             self.setup_application_package(conn)
 
-            # Step 2: Extract account info for registry authentication
+            # Step 2: Work out who and where to log in to the registry
             cursor = conn.cursor()
-            cursor.execute("SELECT CURRENT_ACCOUNT();")
-            account_row = cursor.fetchone()
-            if not account_row:
-                raise RuntimeError("Failed to retrieve account identifier")
-            account_identifier = account_row[0]
-
             cursor.execute("SELECT CURRENT_USER();")
             user_row = cursor.fetchone()
             if not user_row:
                 raise RuntimeError("Failed to retrieve current user")
             current_user = user_row[0]
+            registry_host = registry_host_from_url(registry_url)
 
             # Step 3: Authenticate with registry
             Logger.info("Retrieving registry credentials...")
@@ -402,7 +410,7 @@ class SPCSDeployer:
                     "Set your Snowflake password: export SNOWFLAKE_PASSWORD='your_password'")
                 return False
 
-            authenticator = SPCSRegistryAuthenticator(account_identifier, current_user, password)
+            authenticator = SPCSRegistryAuthenticator(registry_host, current_user, password)
             if not authenticator.login():
                 return False
 

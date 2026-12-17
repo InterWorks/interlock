@@ -181,3 +181,31 @@ def test_missing_repository_is_reported_with_its_name():
 
     with pytest.raises(RuntimeError, match="interlock_dev_images not found"):
         deploy.SPCSDeployer(None, "dev").setup_image_repository(conn)
+
+
+def test_registry_host_comes_from_the_repository_url():
+    """The login host is the org-account host Snowflake returned, not the account locator."""
+    url = "yalsgen-gp80424.registry.snowflakecomputing.com/interlock_dev_img/images/repo"
+    assert deploy.registry_host_from_url(url) == "yalsgen-gp80424.registry.snowflakecomputing.com"
+    with pytest.raises(RuntimeError):
+        deploy.registry_host_from_url("")
+
+
+def test_registry_login_passes_the_password_on_stdin_without_a_shell(monkeypatch):
+    """A password full of shell characters is sent verbatim and never put on a command line."""
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs))
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(deploy.subprocess, "run", fake_run)
+    password = 'p"a$s`s!w\\ord'
+
+    assert deploy.SPCSRegistryAuthenticator("reg.example.com", "ci_user", password).login()
+
+    command, kwargs = calls[0]
+    assert command == ["docker", "login", "reg.example.com", "-u", "ci_user", "--password-stdin"]
+    assert kwargs["input"] == password
+    assert not kwargs.get("shell")
+    assert password not in " ".join(command)
