@@ -321,21 +321,19 @@ class SPCSDeployer:
             raise
 
     def setup_application_package(self, conn: snowflake.connector.SnowflakeConnection) -> None:
-        """Create the application package and stage, and let the package read the image."""
+        """Create the application package and the stage that holds the app files.
+
+        No grant is needed for the image: Snowflake rejects granting an outside database to
+        the package ("only objects inside the application package can be granted"). The
+        manifest names the image by path and the deploying role reads it directly.
+        """
         Logger.info("Setting up application package %s...", self.package_name)
         cursor = conn.cursor()
-        schema = f"{self.image_database}.{IMAGE_SCHEMA}"
         try:
             cursor.execute(f"CREATE APPLICATION PACKAGE IF NOT EXISTS {self.package_name};")
             cursor.execute(
                 f"CREATE SCHEMA IF NOT EXISTS {self.package_name}.{APP_SRC_SCHEMA};")
             cursor.execute(f"CREATE STAGE IF NOT EXISTS {self.stage_path};")
-            # The package can only reference an image it is allowed to read.
-            package = f"SHARE IN APPLICATION PACKAGE {self.package_name}"
-            cursor.execute(f"GRANT USAGE ON DATABASE {self.image_database} TO {package};")
-            cursor.execute(f"GRANT USAGE ON SCHEMA {schema} TO {package};")
-            cursor.execute(
-                f"GRANT READ ON IMAGE REPOSITORY {schema}.{self.image_repo} TO {package};")
             Logger.success(f"Application package ready: {self.package_name}")
         except (OSError, RuntimeError, snowflake.connector.errors.Error) as e:
             Logger.error('Application package setup failed: %s', e)

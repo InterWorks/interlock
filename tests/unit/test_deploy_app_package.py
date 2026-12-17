@@ -133,8 +133,7 @@ def test_package_setup_creates_a_real_application_package():
         "CREATE IMAGE REPOSITORY IF NOT EXISTS "
         "INTERLOCK_DEV_IMG.IMAGES.interlock_dev_images"
     ) in sql
-    assert "GRANT READ ON IMAGE REPOSITORY INTERLOCK_DEV_IMG.IMAGES.interlock_dev_images" in sql
-    assert "SHARE IN APPLICATION PACKAGE INTERLOCK_DEV_PKG" in sql
+    assert "SHARE IN APPLICATION PACKAGE" not in sql  # Snowflake rejects granting outside objects
     assert "CREATE DATABASE IF NOT EXISTS INTERLOCK_DEV_PKG" not in sql
 
 
