@@ -41,7 +41,7 @@ render + PUT  ───────────────────►  <PKG
 
 1. Create the image database, the `IMAGES` schema and the image repository, and look up the repository URL.
 2. Create the application package, the `INTERLOCK_APP_SRC` schema and a `STAGE` inside it.
-3. Read the current account and user, then log Docker in to the Snowflake registry using `SNOWFLAKE_PASSWORD`.
+3. Log Docker in to the Snowflake registry as the current user, using `SNOWFLAKE_PASSWORD`. The registry host comes from the image repository URL (`<org>-<account>.registry.snowflakecomputing.com`).
 4. Build the image (always `linux/amd64`, which is what Snowflake runs, even on an Apple-silicon Mac) and push it.
 5. Fill the image path into `app/manifest.yml` and `service_spec.yml`, then upload them with `app/README.md` and `setup_script.sql` to the stage.
 6. Drop and recreate the application from the staged files, and grant `INTERLOCK_APP_PUBLIC` to ACCOUNTADMIN.
