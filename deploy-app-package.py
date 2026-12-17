@@ -303,13 +303,18 @@ class SPCSDeployer:
             cursor.execute(f"CREATE IMAGE REPOSITORY IF NOT EXISTS {schema}.{self.image_repo};")
 
             cursor.execute(f"SHOW IMAGE REPOSITORIES IN SCHEMA {schema};")
+            # Read columns by name, not position, and compare names case-insensitively:
+            # Snowflake stores unquoted identifiers in upper case.
+            columns = [column[0].lower() for column in cursor.description]
             for row in cursor:
-                if row[1] == self.image_repo:  # row[1] is repository name
-                    registry_url = f"{row[5]}"  # row[5] is repository_url
+                record = dict(zip(columns, row))
+                if str(record.get("name", "")).lower() == self.image_repo.lower():
+                    registry_url = f"{record['repository_url']}"
                     Logger.success(f"Image repository ready: {registry_url}")
                     return registry_url
 
-            raise RuntimeError("Failed to retrieve image repository URL")
+            raise RuntimeError(
+                f"Image repository {self.image_repo} not found in {schema} after creating it")
         except (OSError, RuntimeError, snowflake.connector.errors.Error) as e:
             # Matches the tuple used by the other deploy steps in this file.
             Logger.error('Repository setup failed: %s', e)
