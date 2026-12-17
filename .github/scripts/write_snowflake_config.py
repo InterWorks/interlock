@@ -23,7 +23,10 @@ def main() -> int:
         print(__doc__, file=sys.stderr)
         return 2
     profile = sys.argv[1]
-    missing = [k for k in REQUIRED if not os.environ.get(k)]
+    # A secret pasted with a trailing newline or space is a common cause of "incorrect
+    # username or password", so every value is stripped.
+    values = {k: os.environ.get(k, "").strip() for k in REQUIRED + OPTIONAL}
+    missing = [k for k in REQUIRED if not values[k]]
     if missing:
         print(f"Missing required secrets: {', '.join(missing)}", file=sys.stderr)
         return 1
@@ -31,7 +34,7 @@ def main() -> int:
     # json.dumps yields a valid TOML basic string (quotes/backslashes escaped).
     lines = [f"[{profile}]"]
     for key in REQUIRED + OPTIONAL:
-        value = os.environ.get(key)
+        value = values[key]
         if value:
             lines.append(f"{key.removeprefix('SNOWFLAKE_').lower()} = {json.dumps(value)}")
     lines.append('authenticator = "snowflake"')
@@ -41,6 +44,14 @@ def main() -> int:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     path.chmod(0o600)
     print(f"Wrote Snowflake profile '{profile}' to {path}")
+    # Never print the password. Account, user, role and warehouse are not secret, and
+    # showing them makes a wrong-secret login failure easy to spot in the log.
+    visible = ("SNOWFLAKE_ACCOUNT", "SNOWFLAKE_USER", *OPTIONAL)
+    shown = [
+        f"{key.removeprefix('SNOWFLAKE_').lower()}={values[key] or '(not set)'}"
+        for key in visible
+    ]
+    print("Using: " + ", ".join(shown))
     return 0
 
 
