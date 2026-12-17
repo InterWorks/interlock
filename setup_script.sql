@@ -220,7 +220,7 @@ $$
 BEGIN
     CREATE SERVICE IF NOT EXISTS interlock_core.interlock_service
         IN COMPUTE POOL IDENTIFIER(:pool_name)
-        FROM SPECIFICATION_FILE = '/service_spec.yml';
+        FROM SPECIFICATION_FILE = 'service/service_spec.yml';
     GRANT SERVICE ROLE interlock_core.interlock_service!all_endpoints_usage
         TO APPLICATION ROLE interlock_app_public;
     RETURN 'InterLock service started';

@@ -5,7 +5,7 @@ Deploy InterLock to Snowflake as a container (SPCS) Native App from your machine
 ## Pre-flight
 
 - [ ] Docker running: `docker ps`
-- [ ] A named profile in `~/.snowflake/config.toml` (account, user, warehouse, role)
+- [ ] A named profile in `~/.snowflake/connections.toml` (account, user, warehouse, role)
 - [ ] A role that can create databases and image repositories (ACCOUNTADMIN in the examples)
 - [ ] Network access to the Snowflake registry (port 443)
 
@@ -26,14 +26,16 @@ The app's Snowflake client reads these `SNOWFLAKE_*` variables when it is not ru
 
 ```bash
 export SNOWFLAKE_PASSWORD="..."        # required, used for registry login
-python deploy-app-package.py --connection <profile> --environment dev
+python deploy-app-package.py --connection developer-testing --environment dev
 ```
 
-The script creates the package database, schema and image repository, logs Docker in to the Snowflake registry, builds and pushes the image, then recreates the application and grants its app role to ACCOUNTADMIN.
+This is for testing the deploy from your machine. `--environment dev` updates the same `INTERLOCK_DEV` app that CI deploys to, so tell the team first. Dev deploys normally happen automatically on merge to `dev-layer`, and production deploys only through CI: see [CI_CD_SETUP.md](CI_CD_SETUP.md).
+
+The script creates the image repository and the application package, logs Docker in to the Snowflake registry, builds and pushes the image, uploads the app files to the package stage, then recreates the application and grants its app role to ACCOUNTADMIN. Details: [SPCS_DEPLOYMENT_GUIDE.md](SPCS_DEPLOYMENT_GUIDE.md#what-happens-on-deploy).
 
 | Setting | Flag / variable | Default |
 |---|---|---|
-| Connection profile | `--connection` / `SNOWFLAKE_CONNECTION` | `personal-testing` |
+| Connection profile | `--connection` / `SNOWFLAKE_CONNECTION` | `developer-testing` |
 | Environment | `--environment` / `DEPLOY_ENV` | `dev` |
 | Dockerfile | `--dockerfile` / `DOCKERFILE_PATH` | `Dockerfile` |
 
@@ -41,8 +43,9 @@ The script creates the package database, schema and image repository, logs Docke
 
 | Object | dev | prod |
 |---|---|---|
-| Database | `INTERLOCK_DEV_PKG` | `INTERLOCK_PKG` |
-| Schema | `<database>.INTERLOCK_APP_SRC` | same |
+| Application package | `INTERLOCK_DEV_PKG` | `INTERLOCK_PKG` |
+| Stage | `INTERLOCK_DEV_PKG.INTERLOCK_APP_SRC.STAGE` | `INTERLOCK_PKG.INTERLOCK_APP_SRC.STAGE` |
+| Image database / schema | `INTERLOCK_DEV_IMG.IMAGES` | `INTERLOCK_IMG.IMAGES` |
 | Image repository | `interlock_dev_images` | `interlock_images` |
 | Application | `INTERLOCK_DEV` | `INTERLOCK` |
 
@@ -50,7 +53,7 @@ The script creates the package database, schema and image repository, logs Docke
 
 The `Dockerfile` is a multi-stage build: Node builds the React frontend, then a Python image runs the FastAPI server (`uvicorn src.api.main:app`) on port 8000, which also serves the built React app. The health check is `GET /health`.
 
-The SPCS service specification ([service_spec.yml](../../service_spec.yml)) and the `start_service` procedure in `setup_script.sql` have **not** been validated against a live Snowflake account; check the image path in the spec and the Native App manifest privileges before release.
+The Native App manifest ([app/manifest.yml](../../app/manifest.yml)), the SPCS service specification ([service_spec.yml](../../service_spec.yml)) and the `start_service` procedure in `setup_script.sql` have **not** been validated against a live Snowflake account. The image path in both files is filled in by the deploy script.
 
 ## Troubleshooting
 

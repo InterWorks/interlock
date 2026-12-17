@@ -16,14 +16,14 @@ Never run `deploy-app-package.py`, push images, or trigger pipelines from this s
 
 Feature branches (`feat/*`, `fix/*`) deploy nothing; PR into `dev-layer`, verify in Dev, then PR `dev-layer` → `main`. See `/branch-and-pr`.
 
-CI secrets (GitHub → Settings → Environments → `development` / `production`): `SNOWFLAKE_CONNECTION_DEV/PROD`, `SNOWFLAKE_PASSWORD_DEV/PROD`; optional `DOCKERFILE_PATH` repository variable.
+CI secrets (GitHub → Settings → Environments → `development` / `production`): `SNOWFLAKE_ACCOUNT_*`, `SNOWFLAKE_USER_*`, `SNOWFLAKE_PASSWORD_*` (+ optional `_ROLE_*`, `_WAREHOUSE_*`) for DEV/PROD, written to a `dev-interlock`/`prod-interlock` profile by `.github/scripts/write_snowflake_config.py`; optional `DOCKERFILE_PATH` repository variable.
 
 ## Files and what they do
 
 | File | Role | Change it when |
 |---|---|---|
 | `.github/workflows/deploy.yml` | two deploy jobs on `ubuntu-latest`, Python 3.11, installs `snowflake-connector-python`, runs `deploy-app-package.py --connection … --environment dev|prod --dockerfile …` | adding stages/checks; there is currently **no test/lint job** |
-| `deploy-app-package.py` | builds the Docker image, pushes it to the Snowflake image repo, creates/updates the Native App package & version. Args: `--connection` (profile in `~/.snowflake/config.toml`), `--environment dev|prod`, `--dockerfile`. Hyphenated filename is an established CI contract: don't rename | deploy mechanics change |
+| `deploy-app-package.py` | builds the Docker image, pushes it to the Snowflake image repo, creates the image repo and application package, uploads the app files (`app/manifest.yml`, `app/README.md`, `setup_script.sql`, `service_spec.yml`, the last two rendered with the env's image path) to the package stage, and installs the app from it. Args: `--connection` (profile in `~/.snowflake/connections.toml`), `--environment dev|prod`, `--dockerfile`. Hyphenated filename is an established CI contract: don't rename | deploy mechanics change |
 | `Dockerfile` | two stages: `node:20-slim` builds the React app (`VITE_API_URL=""`, same-origin), then `python:3.11-slim` runs FastAPI serving both SPA and `/api` on port 8000. Commit history says it has not been verified end to end | new runtime deps / build steps |
 | `service_spec.yml` | SPCS service spec (container, image path, readiness probe on :8000); marked **untested against a live account**; the image path must match what the deploy script pushes (dev uses `INTERLOCK_DEV_PKG` / `interlock_dev_images`) | ports, env, resources, image path |
 | `setup_script.sql` | runs automatically on customer install: app roles, `interlock_core` schema, service creation | new grants/privileges the app needs, new app-level objects |
@@ -44,7 +44,7 @@ Control tables are **not** created by `setup_script.sql`; the Setup Wizard rende
 
 ```bash
 pip install -r requirements.txt
-export SNOWFLAKE_CONNECTION=<profile>      # or SNOWFLAKE_ACCOUNT/USER/PASSWORD/…
+export SNOWFLAKE_CONNECTION=developer-testing   # or SNOWFLAKE_ACCOUNT/USER/PASSWORD/…
 python -m src.api.main                     # http://localhost:8000, API docs at /docs
 cd frontend && npm install && npm run dev  # Vite dev server, proxies /api → :8000
 ```

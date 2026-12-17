@@ -5,11 +5,16 @@ Deploys InterLock as a Snowflake Native App using SPCS (Snowflake Pure Cloud Ser
 with Docker container images.
 
 Usage:
-    python deploy-app-package.py --connection personal-testing
+    python deploy-app-package.py --connection developer-testing --environment dev
+
+Profiles (in ~/.snowflake/connections.toml):
+    developer-testing  your own account, for local work
+    dev-interlock      the deployed dev app; written by CI from GitHub secrets
+    prod-interlock     production only; written by CI from GitHub secrets
 
 Prerequisites:
     - Docker installed and running
-    - Snowflake credentials configured in ~/.snowflake/config.toml
+    - Snowflake credentials configured in ~/.snowflake/connections.toml
     - SNOWFLAKE_PASSWORD environment variable set for registry authentication
     - ACCOUNTADMIN role available
 """
@@ -20,6 +25,8 @@ import argparse
 import os
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 import snowflake.connector
 
@@ -80,7 +87,7 @@ class SnowflakeConnectionContext:
         if not self.conn:
             Logger.info('Establishing single authentication context via: %s', self.connection_name)
             # Automatically extracts credentials from
-            # your ~/.snowflake/config.toml configuration file
+            # your ~/.snowflake/connections.toml configuration file
             self.conn = snowflake.connector.connect(connection_name=self.connection_name)
             Logger.success("Session authenticated successfully.")
         return self.conn
@@ -104,7 +111,8 @@ class DockerBuilder:
         Logger.info('Building Docker image: %s', self.full_image_name)
         try:
             result = subprocess.run(
-                ["docker", "build", "-t", self.full_image_name, "-f", dockerfile_path, context],
+                ["docker", "build", "--platform", "linux/amd64", "-t", self.full_image_name,
+                 "-f", dockerfile_path, context],
                 capture_output=True,
                 text=True,
                 timeout=600,
@@ -197,8 +205,66 @@ class SPCSRegistryAuthenticator:
             return False
 
 
+#: Placeholder in app/manifest.yml and service_spec.yml, replaced with the image path.
+IMAGE_PATH_PLACEHOLDER = "__IMAGE_PATH__"
+
+#: Schema and stage that hold the app files inside the application package.
+APP_SRC_SCHEMA = "INTERLOCK_APP_SRC"
+APP_STAGE = "STAGE"
+
+#: Schema (in the image database) that holds the image repository.
+IMAGE_SCHEMA = "IMAGES"
+
+#: App files and where each lands on the stage: (repo-relative source, stage folder).
+#: ``manifest.yml`` and ``service_spec.yml`` are templates rendered with the image path.
+APP_FILES = (
+    ("app/manifest.yml", ""),
+    ("app/README.md", ""),
+    ("setup_script.sql", ""),
+    ("service_spec.yml", "service"),
+)
+TEMPLATED_FILES = ("app/manifest.yml", "service_spec.yml")
+
+
+def image_path(database: str, schema: str, repository: str, image: str, tag: str) -> str:
+    """Return the image path the manifest and service spec use.
+
+    Snowflake requires ``/<database>/<schema>/<repository>/<image>:<tag>`` in lower case
+    form, and the database is the *provider's* image database, so it differs per environment.
+    """
+    return f"/{database}/{schema}/{repository}/{image}:{tag}".lower()
+
+
+def render_app_files(repo_root: Path, dest: Path, path_for_image: str) -> list[tuple[Path, str]]:
+    """Write the app files, with the image path filled in, to ``dest``.
+
+    Returns ``(local file, stage folder)`` pairs ready to upload. Raises ``FileNotFoundError``
+    when a source file is missing, so a half-built package is never uploaded.
+    """
+    rendered: list[tuple[Path, str]] = []
+    for source, stage_folder in APP_FILES:
+        source_path = repo_root / source
+        if not source_path.is_file():
+            raise FileNotFoundError(f"App file not found: {source_path}")
+        text = source_path.read_text(encoding="utf-8")
+        if source in TEMPLATED_FILES:
+            if IMAGE_PATH_PLACEHOLDER not in text:
+                raise RuntimeError(f"{source} has no {IMAGE_PATH_PLACEHOLDER} placeholder")
+            text = text.replace(IMAGE_PATH_PLACEHOLDER, path_for_image)
+        target = dest / stage_folder / source_path.name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+        rendered.append((target, stage_folder))
+    return rendered
+
+
 class SPCSDeployer:
-    """Orchestrates SPCS-based Native App deployment using Docker images."""
+    """Orchestrates SPCS-based Native App deployment using Docker images.
+
+    The deploy follows the container Native App model: the image lives in a regular
+    database in this account, the app files live on a stage inside an application
+    package, and the application is installed from that stage.
+    """
     def __init__(self, context: SnowflakeConnectionContext, environment: str = "prod"):
         """Initialize the component."""
         self.context = context
@@ -208,32 +274,35 @@ class SPCSDeployer:
         if self.environment == "dev":
             self.package_name = "INTERLOCK_DEV_PKG"
             self.app_name = "INTERLOCK_DEV"
+            self.image_database = "INTERLOCK_DEV_IMG"
             self.image_repo = "interlock_dev_images"
         else:  # prod
             self.package_name = "INTERLOCK_PKG"
             self.app_name = "INTERLOCK"
+            self.image_database = "INTERLOCK_IMG"
             self.image_repo = "interlock_images"
 
         self.image_tag = "latest"
+        self.stage_path = f"{self.package_name}.{APP_SRC_SCHEMA}.{APP_STAGE}"
+
+    @property
+    def manifest_image_path(self) -> str:
+        """Image path written into the manifest and service spec."""
+        return image_path(
+            self.image_database, IMAGE_SCHEMA, self.image_repo, self.image_repo, self.image_tag)
 
     def setup_image_repository(self, conn: snowflake.connector.SnowflakeConnection) -> str:
-        """Create image repository and return registry URL."""
+        """Create the image database, schema and repository, and return the registry URL."""
         Logger.info("Setting up image repository...")
         cursor = conn.cursor()
+        schema = f"{self.image_database}.{IMAGE_SCHEMA}"
 
         try:
-            # Create database and schema for images if needed
-            cursor.execute(f"CREATE DATABASE IF NOT EXISTS {self.package_name};")
-            cursor.execute(f"CREATE SCHEMA IF NOT EXISTS {self.package_name}.INTERLOCK_APP_SRC;")
+            cursor.execute(f"CREATE DATABASE IF NOT EXISTS {self.image_database};")
+            cursor.execute(f"CREATE SCHEMA IF NOT EXISTS {schema};")
+            cursor.execute(f"CREATE IMAGE REPOSITORY IF NOT EXISTS {schema}.{self.image_repo};")
 
-            # Create image repository
-            cursor.execute(
-                "CREATE IMAGE REPOSITORY IF NOT EXISTS "
-                f"{self.package_name}.INTERLOCK_APP_SRC.{self.image_repo};"
-            )
-
-            # Get registry URL
-            cursor.execute(f"SHOW IMAGE REPOSITORIES IN {self.package_name}.INTERLOCK_APP_SRC;")
+            cursor.execute(f"SHOW IMAGE REPOSITORIES IN SCHEMA {schema};")
             for row in cursor:
                 if row[1] == self.image_repo:  # row[1] is repository name
                     registry_url = f"{row[5]}"  # row[5] is repository_url
@@ -246,14 +315,65 @@ class SPCSDeployer:
             Logger.error('Repository setup failed: %s', e)
             raise
 
+    def setup_application_package(self, conn: snowflake.connector.SnowflakeConnection) -> None:
+        """Create the application package and stage, and let the package read the image."""
+        Logger.info("Setting up application package %s...", self.package_name)
+        cursor = conn.cursor()
+        schema = f"{self.image_database}.{IMAGE_SCHEMA}"
+        try:
+            cursor.execute(f"CREATE APPLICATION PACKAGE IF NOT EXISTS {self.package_name};")
+            cursor.execute(
+                f"CREATE SCHEMA IF NOT EXISTS {self.package_name}.{APP_SRC_SCHEMA};")
+            cursor.execute(f"CREATE STAGE IF NOT EXISTS {self.stage_path};")
+            # The package can only reference an image it is allowed to read.
+            package = f"SHARE IN APPLICATION PACKAGE {self.package_name}"
+            cursor.execute(f"GRANT USAGE ON DATABASE {self.image_database} TO {package};")
+            cursor.execute(f"GRANT USAGE ON SCHEMA {schema} TO {package};")
+            cursor.execute(
+                f"GRANT READ ON IMAGE REPOSITORY {schema}.{self.image_repo} TO {package};")
+            Logger.success(f"Application package ready: {self.package_name}")
+        except (OSError, RuntimeError, snowflake.connector.errors.Error) as e:
+            Logger.error('Application package setup failed: %s', e)
+            raise
+
+    def upload_app_files(self, conn: snowflake.connector.SnowflakeConnection) -> None:
+        """Render the app files and upload them to the package stage."""
+        Logger.info("Uploading app files to @%s...", self.stage_path)
+        repo_root = Path(__file__).resolve().parent
+        cursor = conn.cursor()
+        with tempfile.TemporaryDirectory() as tmp:
+            for local_file, stage_folder in render_app_files(
+                    repo_root, Path(tmp), self.manifest_image_path):
+                target = f"@{self.stage_path}/{stage_folder}".rstrip("/")
+                cursor.execute(
+                    f"PUT 'file://{local_file.as_posix()}' {target}/ "
+                    "AUTO_COMPRESS=FALSE OVERWRITE=TRUE;")
+        Logger.success("App files uploaded")
+
+    def install_application(self, conn: snowflake.connector.SnowflakeConnection) -> None:
+        """(Re)create the application from the staged files and grant its app role."""
+        Logger.info("Installing application %s from the stage...", self.app_name)
+        cursor = conn.cursor()
+        # An app installed straight from staged files cannot be upgraded in place, so it
+        # is recreated each deploy. Versioned upgrades for prod are a later step.
+        cursor.execute(f"DROP APPLICATION IF EXISTS {self.app_name} CASCADE;")
+        cursor.execute(
+            f"CREATE APPLICATION {self.app_name} "
+            f"FROM APPLICATION PACKAGE {self.package_name} "
+            f"USING '@{self.stage_path}';")
+        Logger.info("Configuring application privileges...")
+        cursor.execute(
+            f"GRANT APPLICATION ROLE {self.app_name}.INTERLOCK_APP_PUBLIC TO ROLE ACCOUNTADMIN;")
+
     def run(self, dockerfile_path: str = "Dockerfile") -> bool:
         """Execute the run operation."""
         Logger.header("Deploying with SPCS (Docker Image)")
         try:
             conn = self.context.connect()
 
-            # Step 1: Setup image repository
+            # Step 1: Image repository and application package
             registry_url = self.setup_image_repository(conn)
+            self.setup_application_package(conn)
 
             # Step 2: Extract account info for registry authentication
             cursor = conn.cursor()
@@ -291,28 +411,9 @@ class SPCSDeployer:
             if not builder.push_to_snowflake_registry(registry_url):
                 return False
 
-            # Step 5: Create application package with image reference
-            Logger.info("Creating application with image reference...")
-
-            create_app_sql = f"""
-            DROP APPLICATION IF EXISTS {self.app_name};
-            CREATE APPLICATION {self.app_name}
-              FROM APPLICATION PACKAGE {self.package_name}
-              USING '@{self.package_name}.INTERLOCK_APP_SRC.{self.image_repo}';
-            """
-
-            cursor = conn.cursor()
-            for statement in [s.strip() for s in create_app_sql.split(";") if s.strip()]:
-                cursor.execute(statement)
-
-            # Step 6: Grant privileges
-            Logger.info("Configuring application privileges...")
-            grant_sql = f"""
-            GRANT APPLICATION ROLE {self.app_name}.INTERLOCK_APP_PUBLIC TO ROLE ACCOUNTADMIN;
-            """
-            cursor = conn.cursor()
-            for statement in [s.strip() for s in grant_sql.split(";") if s.strip()]:
-                cursor.execute(statement)
+            # Step 5: Upload the app files and install the application
+            self.upload_app_files(conn)
+            self.install_application(conn)
 
             Logger.header("✅ SPCS Deployment Complete! App image deployed and ready.")
             return True
@@ -331,24 +432,24 @@ Environment Variables (for CI/CD):
   SNOWFLAKE_CONNECTION  Snowflake connection profile name
   SNOWFLAKE_PASSWORD    Password for Snowflake account (required for registry auth)
   DOCKERFILE_PATH       Path to Dockerfile (default: Dockerfile)
-  DEPLOY_ENV            Environment: 'dev' or 'prod' (default: prod)
+  DEPLOY_ENV            Environment: 'dev' or 'prod' (default: dev)
 
 Examples:
-  Local development:
+  Local testing of the deploy itself (updates the shared INTERLOCK_DEV app):
     export SNOWFLAKE_PASSWORD='your_password'
-    python deploy-app-package.py --connection personal-testing --environment dev
+    python deploy-app-package.py --connection developer-testing --environment dev
 
-  CI/CD - Development (dev-layer branch):
+  CI/CD - Development (push to dev-layer; run by GitHub Actions, not by hand):
     python deploy-app-package.py --connection dev-interlock --environment dev
 
-  CI/CD - Production (main branch):
+  CI/CD - Production (push to main, after approval; run by GitHub Actions only):
     python deploy-app-package.py --connection prod-interlock --environment prod
         """
     )
     parser.add_argument(
         "--connection",
-        default=os.environ.get("SNOWFLAKE_CONNECTION", "personal-testing"),
-        help="Snowflake connection profile (from ~/.snowflake/config.toml)"
+        default=os.environ.get("SNOWFLAKE_CONNECTION", "developer-testing"),
+        help="Snowflake connection profile (from ~/.snowflake/connections.toml)"
     )
     parser.add_argument(
         "--dockerfile",

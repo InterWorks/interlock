@@ -191,7 +191,7 @@ cd interlock
 pip install -r requirements.txt
 
 # Run the FastAPI + React stack (see QUICKSTART.md)
-export SNOWFLAKE_CONNECTION=<profile>   # required: see LOCAL_SETUP.md
+export SNOWFLAKE_CONNECTION=developer-testing   # required: see LOCAL_SETUP.md
 python -m src.api.main        # backend on http://localhost:8000
 cd frontend && npm install && npm run dev   # frontend on http://localhost:5173
 ```

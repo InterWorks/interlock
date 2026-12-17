@@ -29,6 +29,9 @@ except ImportError:  # pragma: no cover - exercised in environments without the 
 from src.infrastructure.databases.base_client import BaseDatabaseClient
 from src.infrastructure.databases.provider_auth import record_if_auth_expired
 
+#: File Snowflake Container Services writes the service's OAuth token to.
+NATIVE_APP_TOKEN_PATH = "/snowflake/session/token"
+
 # Process-wide query cache: 1024 items, 5 minute TTL
 if CACHETOOLS_AVAILABLE and TTLCache is not None:
     _BACKEND_CACHE = TTLCache(maxsize=1024, ttl=300)
@@ -74,7 +77,7 @@ class SnowflakeClient(BaseDatabaseClient):
         self._is_native_app = False
 
         # Check if running in Snowflake Native App environment
-        if os.path.exists("/snowflake/session/token"):
+        if os.path.exists(NATIVE_APP_TOKEN_PATH):
             self._is_native_app = True
 
         # Load environment variables if params are empty
@@ -87,12 +90,33 @@ class SnowflakeClient(BaseDatabaseClient):
                 "database": os.getenv("SNOWFLAKE_DATABASE"),
                 "schema": os.getenv("SNOWFLAKE_SCHEMA"),
                 "role": os.getenv("SNOWFLAKE_ROLE"),
-                # Named profile in ~/.snowflake/config.toml (same variable the deploy
+                # Named profile in ~/.snowflake/connections.toml (same variable the deploy
                 # script uses); explicit values above still override the profile.
                 "connection": os.getenv("SNOWFLAKE_CONNECTION"),
             }
             # Clean up None values
             self.params.update({k: v for k, v in env_params.items() if v is not None})
+
+    @staticmethod
+    def _native_app_connection_params() -> dict[str, Any]:
+        """Return the connection parameters for a container running inside Snowflake.
+
+        Snowflake Container Services injects ``SNOWFLAKE_HOST`` and ``SNOWFLAKE_ACCOUNT``
+        and writes a short-lived OAuth token to ``/snowflake/session/token``. The token is
+        read on every call because Snowflake refreshes it; a stale copy stops working.
+        """
+        with open(NATIVE_APP_TOKEN_PATH, encoding="utf-8") as token_file:
+            token = token_file.read().strip()
+        params: dict[str, Any] = {
+            "host": os.getenv("SNOWFLAKE_HOST"),
+            "account": os.getenv("SNOWFLAKE_ACCOUNT"),
+            "authenticator": "oauth",
+            "token": token,
+        }
+        warehouse = os.getenv("SNOWFLAKE_WAREHOUSE")
+        if warehouse:
+            params["warehouse"] = warehouse
+        return params
 
     def connect(self) -> bool:
         """Establish a connection to Snowflake."""
@@ -103,7 +127,7 @@ class SnowflakeClient(BaseDatabaseClient):
         try:
             connector = snowflake_connector
             if self._is_native_app:
-                self._conn = connector.connect(connection_name="fallback")
+                self._conn = connector.connect(**self._native_app_connection_params())
             elif "connection" in self.params:
                 conn_name_val = self.params.pop("connection")
                 try:
