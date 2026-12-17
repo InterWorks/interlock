@@ -11,6 +11,8 @@ CREATE APPLICATION ROLE IF NOT EXISTS interlock_app_public;
 -- 2. CREATE INTERNAL SCHEMA FOR APP STATE
 -- ============================================================================
 CREATE SCHEMA IF NOT EXISTS interlock_core;
+-- The app role needs USAGE on the schema, or it cannot call the procedures inside it.
+GRANT USAGE ON SCHEMA interlock_core TO APPLICATION ROLE interlock_app_public;
 
 -- ============================================================================
 -- 2b. CREATE REGISTRATION CALLBACK PROCEDURE

@@ -209,3 +209,9 @@ def test_registry_login_passes_the_password_on_stdin_without_a_shell(monkeypatch
     assert kwargs["input"] == password
     assert not kwargs.get("shell")
     assert password not in " ".join(command)
+
+
+def test_app_role_can_use_the_schema_that_holds_the_procedures():
+    """Granting USAGE on a procedure is not enough: the app role also needs the schema."""
+    setup = (ROOT / "setup_script.sql").read_text(encoding="utf-8")
+    assert "GRANT USAGE ON SCHEMA interlock_core TO APPLICATION ROLE interlock_app_public" in setup
