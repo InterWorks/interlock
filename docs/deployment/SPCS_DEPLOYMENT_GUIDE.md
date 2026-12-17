@@ -40,7 +40,7 @@ render + PUT  ───────────────────►  <PKG
 `python deploy-app-package.py --connection developer-testing --environment dev` (what CI runs, with `dev-interlock`/`dev` or `prod-interlock`/`prod`) performs, in order:
 
 1. Create the image database, the `IMAGES` schema and the image repository, and look up the repository URL.
-2. Create the application package, the `INTERLOCK_APP_SRC` schema and a `STAGE` inside it. Grant the package read access to the image repository.
+2. Create the application package, the `INTERLOCK_APP_SRC` schema and a `STAGE` inside it.
 3. Read the current account and user, then log Docker in to the Snowflake registry using `SNOWFLAKE_PASSWORD`.
 4. Build the image (always `linux/amd64`, which is what Snowflake runs, even on an Apple-silicon Mac) and push it.
 5. Fill the image path into `app/manifest.yml` and `service_spec.yml`, then upload them with `app/README.md` and `setup_script.sql` to the stage.
@@ -61,7 +61,7 @@ An application installed straight from staged files cannot be upgraded in place,
 
 > **If an earlier deploy created `INTERLOCK_DEV_PKG` or `INTERLOCK_PKG` as a plain database,** the new deploy cannot create an application package with that name. Drop the old database first (`DROP DATABASE INTERLOCK_DEV_PKG;`). The old deploy never produced a working app, so nothing is lost.
 
-**Not yet verified:** none of this has run against a live account. The statements follow Snowflake's container Native App documentation, but the grants that let the package read the image, the `default_web_endpoint` entry and the `PUT` upload are the most likely places for a first deploy to fail. Send the error from the deploy log if it does.
+**Not yet verified:** none of this has run against a live account. The statements follow Snowflake's container Native App documentation, but the package's access to the image (Snowflake does not let you grant an outside database to the package, so the deploying role reads it directly), the `default_web_endpoint` entry and the `PUT` upload are the most likely places for a first deploy to fail. Send the error from the deploy log if it does.
 
 ## The container image
 
