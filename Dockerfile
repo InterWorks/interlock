@@ -9,7 +9,7 @@ ENV VITE_API_URL=""
 RUN npm run build
 
 # --- Stage 2: API + built SPA ----------------------------------------------
-FROM python:3.11-slim
+FROM python:3.15-slim
 
 WORKDIR /app
 
