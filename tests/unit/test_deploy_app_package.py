@@ -3,6 +3,7 @@
 import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 import yaml
@@ -247,3 +248,17 @@ def test_service_spec_points_control_tables_at_the_app_database():
     assert "SPECIFICATION_TEMPLATE_FILE" in setup
     assert "control_db =>" in setup
     assert "SPECIFICATION_FILE =" not in setup
+
+
+def test_native_app_provisioning_never_creates_the_control_database():
+    """Inside a Native App the database is the app, so CREATE DATABASE must be skipped."""
+    # pylint: disable=import-outside-toplevel
+    from src.infrastructure.initialization import AutoInitializer
+
+    def statements(is_native_app):
+        client = cast(Any, SimpleNamespace(is_native_app=is_native_app))
+        return [sql for sql, _ in AutoInitializer(client).build_statements()]
+
+    assert not any("CREATE DATABASE" in sql for sql in statements(True))
+    assert any("CREATE SCHEMA" in sql for sql in statements(True))
+    assert any("CREATE DATABASE" in sql for sql in statements(False))
