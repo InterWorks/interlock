@@ -90,6 +90,9 @@ BEGIN
             || 'USING (control_db => ''"' || :app_db || '"'')';
         GRANT SERVICE ROLE interlock_core.interlock_service!all_endpoints_usage
             TO APPLICATION ROLE interlock_app_public;
+        -- Lets admins read service status and logs (SYSTEM$GET_SERVICE_LOGS).
+        GRANT MONITOR ON SERVICE interlock_core.interlock_service
+            TO APPLICATION ROLE interlock_app_public;
     END IF;
 
     RETURN 'InterLock service started';
@@ -117,6 +120,8 @@ BEGIN
         || 'FROM SPECIFICATION_TEMPLATE_FILE = ''service/service_spec.yml'' '
         || 'USING (control_db => ''"' || :app_db || '"'')';
     GRANT SERVICE ROLE interlock_core.interlock_service!all_endpoints_usage
+        TO APPLICATION ROLE interlock_app_public;
+    GRANT MONITOR ON SERVICE interlock_core.interlock_service
         TO APPLICATION ROLE interlock_app_public;
     RETURN 'InterLock service started';
 END;

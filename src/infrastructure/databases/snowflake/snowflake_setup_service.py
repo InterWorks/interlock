@@ -242,7 +242,7 @@ class SnowflakeSetupService(BaseSetupService):
             if error:
                 return {
                     'complete': False,
-                    'message': 'Reference bindings not fully granted',
+                    'message': f'Reference bindings not fully granted: {error}',
                     'account_metadata': False,
                     'governance_admin': False,
                 }
