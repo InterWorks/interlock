@@ -79,6 +79,18 @@ BEGIN
             AUTO_SUSPEND_SECS = 300;
     END IF;
 
+    -- The container's session has no warehouse by default, and INSERT/UPDATE need one.
+    -- The app owns a small one and sets it as the service's query warehouse.
+    LET wh_name := (SELECT CURRENT_DATABASE()) || '_WH';
+
+    IF (ARRAY_CONTAINS('CREATE WAREHOUSE'::VARIANT, :privileges)) THEN
+        CREATE WAREHOUSE IF NOT EXISTS IDENTIFIER(:wh_name)
+            WAREHOUSE_SIZE = XSMALL
+            AUTO_SUSPEND = 60
+            AUTO_RESUME = TRUE
+            INITIALLY_SUSPENDED = TRUE;
+    END IF;
+
     IF (ARRAY_CONTAINS('BIND SERVICE ENDPOINT'::VARIANT, :privileges)) THEN
         -- The spec is a template: control_db tells the container to keep its control
         -- tables in this app's own database (interlock_core), not a separate INTERLOCK_DB.
@@ -86,6 +98,7 @@ BEGIN
         LET app_db := (SELECT CURRENT_DATABASE());
         EXECUTE IMMEDIATE 'CREATE SERVICE IF NOT EXISTS interlock_core.interlock_service '
             || 'IN COMPUTE POOL IDENTIFIER(''' || :pool_name || ''') '
+            || 'QUERY_WAREHOUSE = IDENTIFIER(''' || :wh_name || ''') '
             || 'FROM SPECIFICATION_TEMPLATE_FILE = ''service/service_spec.yml'' '
             || 'USING (control_db => ''"' || :app_db || '"'')';
         GRANT SERVICE ROLE interlock_core.interlock_service!all_endpoints_usage
@@ -115,8 +128,12 @@ AS
 $$
 BEGIN
     LET app_db := (SELECT CURRENT_DATABASE());
+    LET wh_name := app_db || '_WH';
+    CREATE WAREHOUSE IF NOT EXISTS IDENTIFIER(:wh_name)
+        WAREHOUSE_SIZE = XSMALL AUTO_SUSPEND = 60 AUTO_RESUME = TRUE INITIALLY_SUSPENDED = TRUE;
     EXECUTE IMMEDIATE 'CREATE SERVICE IF NOT EXISTS interlock_core.interlock_service '
         || 'IN COMPUTE POOL IDENTIFIER(''' || :pool_name || ''') '
+        || 'QUERY_WAREHOUSE = IDENTIFIER(''' || :wh_name || ''') '
         || 'FROM SPECIFICATION_TEMPLATE_FILE = ''service/service_spec.yml'' '
         || 'USING (control_db => ''"' || :app_db || '"'')';
     GRANT SERVICE ROLE interlock_core.interlock_service!all_endpoints_usage
