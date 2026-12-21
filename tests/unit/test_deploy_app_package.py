@@ -102,7 +102,7 @@ def test_manifest_matches_what_the_setup_script_creates():
     assert endpoint["endpoint"] in [e["name"] for e in spec["spec"]["endpoints"]]
     assert "service/service_spec.yml" in setup
     privileges = [next(iter(p)) for p in manifest["privileges"]]
-    assert privileges == ["CREATE COMPUTE POOL", "BIND SERVICE ENDPOINT"]
+    assert privileges == ["CREATE COMPUTE POOL", "CREATE WAREHOUSE", "BIND SERVICE ENDPOINT"]
 
 
 def test_missing_source_file_stops_the_upload(tmp_path):
@@ -262,3 +262,11 @@ def test_native_app_provisioning_never_creates_the_control_database():
     assert not any("CREATE DATABASE" in sql for sql in statements(True))
     assert any("CREATE SCHEMA" in sql for sql in statements(True))
     assert any("CREATE DATABASE" in sql for sql in statements(False))
+
+
+def test_service_gets_a_query_warehouse_the_app_creates():
+    """The container has no warehouse by default, so the app must create and assign one."""
+    setup = (ROOT / "setup_script.sql").read_text(encoding="utf-8")
+
+    assert "CREATE WAREHOUSE IF NOT EXISTS" in setup
+    assert setup.count("QUERY_WAREHOUSE = IDENTIFIER") == 2  # grant_callback and start_service

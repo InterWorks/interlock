@@ -83,14 +83,15 @@ Outside Snowflake the app's client reads the `SNOWFLAKE_*` variables (account, u
 
 ## After deploying
 
-Open the app in Snowsight and grant the two privileges it asks for (create a compute pool and bind a service endpoint). Snowsight then runs the app's `grant_callback` (`app_public.grant_callback`), which creates the compute pool `<APP>_COMPUTE_POOL` and starts the service. Activation finishes when the service is ready.
+Open the app in Snowsight and grant the two privileges it asks for (create a compute pool, create a warehouse and bind a service endpoint). Snowsight then runs the app's `grant_callback` (`app_public.grant_callback`), which creates the compute pool `<APP>_COMPUTE_POOL` and the warehouse `<APP>_WH`, then starts the service. Activation finishes when the service is ready.
 
 If you grant the privileges with SQL, Snowsight does not run the callback. Start the service yourself:
 
 ```sql
 GRANT CREATE COMPUTE POOL ON ACCOUNT TO APPLICATION INTERLOCK_DEV;
+GRANT CREATE WAREHOUSE ON ACCOUNT TO APPLICATION INTERLOCK_DEV;
 GRANT BIND SERVICE ENDPOINT ON ACCOUNT TO APPLICATION INTERLOCK_DEV;
-CALL INTERLOCK_DEV.app_public.grant_callback(ARRAY_CONSTRUCT('CREATE COMPUTE POOL', 'BIND SERVICE ENDPOINT'));
+CALL INTERLOCK_DEV.app_public.grant_callback(ARRAY_CONSTRUCT('CREATE COMPUTE POOL', 'CREATE WAREHOUSE', 'BIND SERVICE ENDPOINT'));
 SELECT SYSTEM$GET_SERVICE_STATUS('INTERLOCK_DEV.interlock_core.interlock_service');
 SHOW ENDPOINTS IN SERVICE INTERLOCK_DEV.interlock_core.interlock_service;
 ```

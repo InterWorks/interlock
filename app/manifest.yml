@@ -18,11 +18,13 @@ artifacts:
 
 configuration:
   # Snowsight runs this after the consumer grants the privileges below. It creates the
-  # compute pool and starts the service, which is what lets the app activate and launch.
+  # compute pool and warehouse and starts the service, which is what lets the app activate and launch.
   grant_callback: app_public.grant_callback
 
 privileges:
   - CREATE COMPUTE POOL:
       description: "Run the InterLock container service on a compute pool"
+  - CREATE WAREHOUSE:
+      description: "Create a small warehouse (auto-suspends after 60 seconds) for InterLock's queries"
   - BIND SERVICE ENDPOINT:
       description: "Expose the InterLock web interface to signed-in Snowflake users"
