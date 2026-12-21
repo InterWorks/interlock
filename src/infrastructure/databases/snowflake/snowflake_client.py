@@ -284,6 +284,11 @@ class SnowflakeClient(BaseDatabaseClient):
         except _DRIVER_ERRORS as e:
             return None, self._failure(str(e))
 
+    @property
+    def is_native_app(self) -> bool:
+        """True when running inside a Snowflake Native App container."""
+        return self._is_native_app
+
     def is_configured(self) -> bool:
         """Check if required credentials are provided."""
         if self._is_native_app:

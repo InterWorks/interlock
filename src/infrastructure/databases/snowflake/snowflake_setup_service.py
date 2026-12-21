@@ -430,10 +430,11 @@ class SnowflakeSetupService(BaseSetupService):
     def create_database_and_schema(self) -> tuple[bool, str]:
         """Create the control database and schema if they don't exist."""
         try:
-            for sql, params in (
-                self.dialect.create_database(self.control_schema.database),
-                self.dialect.create_schema(self.control_schema.qualified_schema),
-            ):
+            statements = [self.dialect.create_schema(self.control_schema.qualified_schema)]
+            if not getattr(self.client, "is_native_app", False):
+                # A Native App cannot create databases; its own database already exists.
+                statements.insert(0, self.dialect.create_database(self.control_schema.database))
+            for sql, params in statements:
                 _, error = self.client.execute(sql, params)
                 if error:
                     return False, f"Error creating database/schema: {error}"
