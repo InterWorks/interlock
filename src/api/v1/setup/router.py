@@ -3,6 +3,7 @@
 from typing import Any, TypeVar
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from src.api.dependencies import get_setup_service
@@ -119,7 +120,8 @@ async def get_setup_status(
     Returns:
         SetupStatusResponse with status of all 4 stages and overall completion percentage
     """
-    status = service.check_all_stages()
+    # Blocking Snowflake calls: run them off the event loop so other requests are not held up.
+    status = await run_in_threadpool(service.check_all_stages)
 
     return SetupStatusResponse(
         stage_1=SetupStageStatus(**status['stage_1']),
@@ -157,7 +159,7 @@ async def create_control_tables(
     Returns:
         OperationResponse with success status and message
     """
-    success, message = service.create_control_tables()
+    success, message = await run_in_threadpool(service.create_control_tables)
 
     if not success:
         raise HTTPException(status_code=400, detail=message)
