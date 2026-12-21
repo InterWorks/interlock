@@ -82,7 +82,8 @@ def test_rendered_files_have_the_image_path_and_stay_valid_yaml(tmp_path):
         text = by_name[name][0].read_text(encoding="utf-8")
         assert deploy.IMAGE_PATH_PLACEHOLDER not in text
         assert path in text
-        yaml.safe_load(text)  # still parses once rendered
+        # Snowflake fills {{ control_db }} at service creation, so do the same here.
+        yaml.safe_load(text.replace("{{ control_db }}", '"MY_APP"'))
 
 
 def test_manifest_matches_what_the_setup_script_creates():
@@ -95,7 +96,8 @@ def test_manifest_matches_what_the_setup_script_creates():
     endpoint = manifest["artifacts"]["default_web_endpoint"]
     assert endpoint["service"] in setup  # interlock_core.interlock_service
     spec = yaml.safe_load((ROOT / "service_spec.yml").read_text(encoding="utf-8").replace(
-        deploy.IMAGE_PATH_PLACEHOLDER, "/db/schema/repo/image:latest"))
+        deploy.IMAGE_PATH_PLACEHOLDER, "/db/schema/repo/image:latest").replace(
+        "{{ control_db }}", '"MY_APP"'))
     assert endpoint["endpoint"] in [e["name"] for e in spec["spec"]["endpoints"]]
     assert "service/service_spec.yml" in setup
     privileges = [next(iter(p)) for p in manifest["privileges"]]

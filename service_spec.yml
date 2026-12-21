@@ -11,7 +11,7 @@ spec:
       env:
         # Filled in by setup_script.sql (SPECIFICATION_TEMPLATE_FILE ... USING). Control
         # tables live in the app's own database, created by setup_script.sql.
-        INTERLOCK_CONTROL_DATABASE: "{{ control_db }}"
+        INTERLOCK_CONTROL_DATABASE: {{ control_db }}
         INTERLOCK_CONTROL_SCHEMA: INTERLOCK_CORE
       readinessProbe:
         port: 8000
