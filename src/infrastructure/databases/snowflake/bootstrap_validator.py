@@ -46,9 +46,11 @@ class BootstrapValidator:
         # Check database and schema
         self._validate_database_schema()
 
-        # Check tables
+        # Check tables. One metadata query covers every table; checking them one by one
+        # cost two round trips each, which stalled the app when run from inside Snowflake.
+        columns_by_table, load_error = self._load_columns_by_table()
         for table_name, required_columns in self.required_tables.items():
-            self._validate_table(table_name, required_columns)
+            self._validate_table(table_name, required_columns, columns_by_table, load_error)
 
         all_passed = all(r.passed for r in self.results if r.is_critical)
         return all_passed, self.results
@@ -106,55 +108,69 @@ class BootstrapValidator:
                 )
             )
 
-    def _validate_table(self, table_name: str, required_columns: list[str]):
-        """Validate that a table exists and has required columns."""
+    def _load_columns_by_table(self) -> tuple[dict[str, set[str]], str | None]:
+        """Return {TABLE_NAME: {COLUMN_NAME}} for the control schema, in one query."""
         try:
             cursor = self.conn.cursor()
-
-            # Check table exists
             cursor.execute(
-                f"SHOW TABLES LIKE '{table_name}' IN SCHEMA {self.control_schema.qualified_schema}"
+                f"SELECT TABLE_NAME, COLUMN_NAME FROM {self.control_schema.database}"
+                ".INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = %s",
+                (self.control_schema.schema.upper(),),
             )
-            if not cursor.fetchone():
-                self.results.append(
-                    ValidationResult(
-                        name=f"Table: {table_name}",
-                        passed=False,
-                        message=f"❌ {table_name} table does not exist",
-                        is_critical=True,
-                    )
-                )
-                return
-
-            # Check columns
-            cursor.execute(f"DESCRIBE TABLE {self.control_schema.table(table_name)}")
-            existing_columns = {row[0] for row in cursor.fetchall()}
-            missing = set(required_columns) - existing_columns
-
-            if missing:
-                self.results.append(
-                    ValidationResult(
-                        name=f"Table: {table_name}",
-                        passed=False,
-                        message=f"❌ {table_name} missing columns: {', '.join(missing)}",
-                        is_critical=True,
-                    )
-                )
-            else:
-                self.results.append(
-                    ValidationResult(
-                        name=f"Table: {table_name}",
-                        passed=True,
-                        message=f"✅ {table_name} exists with required columns",
-                        is_critical=True,
-                    )
-                )
+            columns: dict[str, set[str]] = {}
+            for row in cursor.fetchall():
+                columns.setdefault(str(row[0]).upper(), set()).add(str(row[1]).upper())
+            return columns, None
         except DRIVER_ERRORS as e:
+            return {}, str(e)
+
+    def _validate_table(
+        self,
+        table_name: str,
+        required_columns: list[str],
+        columns_by_table: dict[str, set[str]],
+        load_error: str | None = None,
+    ):
+        """Validate that a table exists and has required columns."""
+        if load_error is not None:
             self.results.append(
                 ValidationResult(
                     name=f"Table: {table_name}",
                     passed=False,
-                    message=f"❌ Error checking {table_name}: {str(e)}",
+                    message=f"❌ Error checking {table_name}: {load_error}",
+                    is_critical=True,
+                )
+            )
+            return
+
+        existing_columns = columns_by_table.get(table_name.upper())
+        if existing_columns is None:
+            self.results.append(
+                ValidationResult(
+                    name=f"Table: {table_name}",
+                    passed=False,
+                    message=f"❌ {table_name} table does not exist",
+                    is_critical=True,
+                )
+            )
+            return
+
+        missing = {column.upper() for column in required_columns} - existing_columns
+        if missing:
+            self.results.append(
+                ValidationResult(
+                    name=f"Table: {table_name}",
+                    passed=False,
+                    message=f"❌ {table_name} missing columns: {', '.join(sorted(missing))}",
+                    is_critical=True,
+                )
+            )
+        else:
+            self.results.append(
+                ValidationResult(
+                    name=f"Table: {table_name}",
+                    passed=True,
+                    message=f"✅ {table_name} exists with required columns",
                     is_critical=True,
                 )
             )
