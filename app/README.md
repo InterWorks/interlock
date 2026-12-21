@@ -4,9 +4,10 @@ InterLock is a governance control plane for your Snowflake account: role-based a
 
 ## Getting started
 
-1. Grant the app the privileges it requests (create a compute pool and bind a service endpoint).
-2. Start the service: `CALL <app_name>.interlock_core.start_service('<compute_pool>');`
-3. Open the app from **Data Products → Apps** in Snowsight.
-4. Complete the Setup Wizard on the Home page.
+1. Grant the app the privileges it requests when Snowsight asks (create a compute pool and bind a service endpoint). The app then creates its compute pool and starts its service on its own.
+2. Open the app from **Data Products → Apps** in Snowsight once activation finishes.
+3. Complete the Setup Wizard on the Home page.
+
+If you grant the privileges with SQL instead, Snowsight does not run the startup step. Call it yourself: `CALL <app_name>.app_public.grant_callback(ARRAY_CONSTRUCT('CREATE COMPUTE POOL', 'BIND SERVICE ENDPOINT'));`
 
 Grant the `INTERLOCK_APP_PUBLIC` application role to anyone who should use the app.
