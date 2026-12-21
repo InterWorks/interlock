@@ -242,7 +242,7 @@ BEGIN
         EXECUTE IMMEDIATE 'CREATE SERVICE IF NOT EXISTS interlock_core.interlock_service '
             || 'IN COMPUTE POOL IDENTIFIER(''' || :pool_name || ''') '
             || 'FROM SPECIFICATION_TEMPLATE_FILE = ''service/service_spec.yml'' '
-            || 'USING (control_db => ''"' || :app_db || '"'')';
+            || 'USING (control_db => ''' || :app_db || ''')';
         GRANT SERVICE ROLE interlock_core.interlock_service!all_endpoints_usage
             TO APPLICATION ROLE interlock_app_public;
     END IF;
@@ -270,7 +270,7 @@ BEGIN
     EXECUTE IMMEDIATE 'CREATE SERVICE IF NOT EXISTS interlock_core.interlock_service '
         || 'IN COMPUTE POOL IDENTIFIER(''' || :pool_name || ''') '
         || 'FROM SPECIFICATION_TEMPLATE_FILE = ''service/service_spec.yml'' '
-        || 'USING (control_db => ''"' || :app_db || '"'')';
+        || 'USING (control_db => ''' || :app_db || ''')';
     GRANT SERVICE ROLE interlock_core.interlock_service!all_endpoints_usage
         TO APPLICATION ROLE interlock_app_public;
     RETURN 'InterLock service started';
