@@ -48,10 +48,12 @@ class AutoInitializer:
                 Destructive, so only the repair path supplies this.
         """
         rebuild = set(replace_tables or ())
-        statements: list[tuple[str, Any]] = [
-            self.dialect.create_database(self.control_schema.database),
-            self.dialect.create_schema(self.control_schema.qualified_schema),
-        ]
+        statements: list[tuple[str, Any]] = []
+        if not getattr(self.client, "is_native_app", False):
+            # Inside a Native App the control database is the app itself: it already
+            # exists, and CREATE DATABASE on it fails ("already exists as APPLICATION").
+            statements.append(self.dialect.create_database(self.control_schema.database))
+        statements.append(self.dialect.create_schema(self.control_schema.qualified_schema))
         for spec in self.schema_spec.tables:
             statements.append(
                 self.dialect.create_table(
