@@ -215,3 +215,21 @@ def test_app_role_can_use_the_schema_that_holds_the_procedures():
     """Granting USAGE on a procedure is not enough: the app role also needs the schema."""
     setup = (ROOT / "setup_script.sql").read_text(encoding="utf-8")
     assert "GRANT USAGE ON SCHEMA interlock_core TO APPLICATION ROLE interlock_app_public" in setup
+
+
+def test_grant_callback_is_declared_and_created_by_the_setup_script():
+    """Snowsight needs a grant_callback to start the service; the manifest must name a real one."""
+    manifest = yaml.safe_load((ROOT / "app" / "manifest.yml").read_text(encoding="utf-8").replace(
+        deploy.IMAGE_PATH_PLACEHOLDER, "/db/schema/repo/image:latest"))
+    setup = (ROOT / "setup_script.sql").read_text(encoding="utf-8")
+
+    callback = manifest["configuration"]["grant_callback"]
+    schema, procedure = callback.split(".")
+    assert f"CREATE OR REPLACE PROCEDURE {callback}(privileges ARRAY)" in setup
+    assert f"CREATE OR ALTER VERSIONED SCHEMA {schema}" in setup
+    assert f"GRANT USAGE ON PROCEDURE {callback}(ARRAY)" in setup
+    assert f"GRANT USAGE ON SCHEMA {schema} TO APPLICATION ROLE" in setup
+    assert procedure == "grant_callback"
+    # The callback must start the very service the manifest's web endpoint points at.
+    service = manifest["artifacts"]["default_web_endpoint"]["service"]
+    assert f"CREATE SERVICE IF NOT EXISTS {service}" in setup

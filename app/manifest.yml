@@ -16,6 +16,11 @@ artifacts:
     service: interlock_core.interlock_service
     endpoint: ui
 
+configuration:
+  # Snowsight runs this after the consumer grants the privileges below. It creates the
+  # compute pool and starts the service, which is what lets the app activate and launch.
+  grant_callback: app_public.grant_callback
+
 privileges:
   - CREATE COMPUTE POOL:
       description: "Run the InterLock container service on a compute pool"

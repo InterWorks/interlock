@@ -209,6 +209,48 @@ SELECT
 SELECT 'InterLock Native App initialized successfully!' AS message;
 
 -- ============================================================================
+-- 8b. GRANT CALLBACK (starts the container service when privileges are granted)
+-- ============================================================================
+-- Snowsight calls this after the consumer grants the privileges in manifest.yml. Without
+-- it, an app with a default_web_endpoint cannot activate ("failed to start the service").
+-- UNTESTED against a live Snowflake account.
+CREATE OR ALTER VERSIONED SCHEMA app_public;
+GRANT USAGE ON SCHEMA app_public TO APPLICATION ROLE interlock_app_public;
+
+CREATE OR REPLACE PROCEDURE app_public.grant_callback(privileges ARRAY)
+RETURNS STRING
+LANGUAGE SQL
+AS
+$$
+BEGIN
+    -- Pool names are account-wide, so prefix with the app name.
+    LET pool_name := (SELECT CURRENT_DATABASE()) || '_COMPUTE_POOL';
+
+    IF (ARRAY_CONTAINS('CREATE COMPUTE POOL'::VARIANT, :privileges)) THEN
+        CREATE COMPUTE POOL IF NOT EXISTS IDENTIFIER(:pool_name)
+            MIN_NODES = 1
+            MAX_NODES = 1
+            INSTANCE_FAMILY = CPU_X64_XS
+            AUTO_RESUME = TRUE
+            AUTO_SUSPEND_SECS = 300;
+    END IF;
+
+    IF (ARRAY_CONTAINS('BIND SERVICE ENDPOINT'::VARIANT, :privileges)) THEN
+        CREATE SERVICE IF NOT EXISTS interlock_core.interlock_service
+            IN COMPUTE POOL IDENTIFIER(:pool_name)
+            FROM SPECIFICATION_FILE = 'service/service_spec.yml';
+        GRANT SERVICE ROLE interlock_core.interlock_service!all_endpoints_usage
+            TO APPLICATION ROLE interlock_app_public;
+    END IF;
+
+    RETURN 'InterLock service started';
+END;
+$$;
+
+GRANT USAGE ON PROCEDURE app_public.grant_callback(ARRAY)
+  TO APPLICATION ROLE interlock_app_public;
+
+-- ============================================================================
 -- 9. CONTAINER SERVICE (FastAPI + React)
 -- ============================================================================
 -- UNTESTED against a live Snowflake account. The consumer grants CREATE COMPUTE POOL and
