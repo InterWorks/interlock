@@ -233,3 +233,15 @@ def test_grant_callback_is_declared_and_created_by_the_setup_script():
     # The callback must start the very service the manifest's web endpoint points at.
     service = manifest["artifacts"]["default_web_endpoint"]["service"]
     assert f"CREATE SERVICE IF NOT EXISTS {service}" in setup
+
+
+def test_service_spec_points_control_tables_at_the_app_database():
+    """The container must use the app's own database, which the setup script fills in."""
+    spec_text = (ROOT / "service_spec.yml").read_text(encoding="utf-8")
+    setup = (ROOT / "setup_script.sql").read_text(encoding="utf-8")
+
+    assert "INTERLOCK_CONTROL_DATABASE" in spec_text
+    assert "INTERLOCK_CONTROL_SCHEMA: INTERLOCK_CORE" in spec_text
+    assert "SPECIFICATION_TEMPLATE_FILE" in setup
+    assert "control_db =>" in setup
+    assert "SPECIFICATION_FILE =" not in setup
