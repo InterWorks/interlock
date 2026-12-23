@@ -2,8 +2,12 @@
 #
 # __IMAGE_PATH__ is replaced by deploy-app-package.py with the environment's image path
 # (for example /interlock_dev_img/images/interlock_dev_images/interlock_dev_images:latest).
+# manifest_version 2 grants the privileges below automatically at install, and setup_script.sql
+# starts the service itself (version 2 does not call a grant_callback).
+# IMPORTED PRIVILEGES ON SNOWFLAKE DB is not auto-granted, so it is not listed here: it stays a
+# manual SQL step for the consumer.
 # UNTESTED against a live Snowflake account.
-manifest_version: 1
+manifest_version: 2
 
 artifacts:
   setup_script: setup_script.sql
@@ -15,11 +19,6 @@ artifacts:
   default_web_endpoint:
     service: interlock_core.interlock_service
     endpoint: ui
-
-configuration:
-  # Snowsight runs this after the consumer grants the privileges below. It creates the
-  # compute pool and warehouse and starts the service, which is what lets the app activate and launch.
-  grant_callback: app_public.grant_callback
 
 privileges:
   - CREATE COMPUTE POOL:

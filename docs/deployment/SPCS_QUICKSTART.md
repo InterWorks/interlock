@@ -53,7 +53,7 @@ The script creates the image repository and the application package, logs Docker
 
 The `Dockerfile` is a multi-stage build: Node builds the React frontend, then a Python image runs the FastAPI server (`uvicorn src.api.main:app`) on port 8000, which also serves the built React app. The health check is `GET /health`.
 
-The Native App manifest ([app/manifest.yml](../../app/manifest.yml)), the SPCS service specification ([service_spec.yml](../../service_spec.yml)) and the `start_service` procedure in `setup_script.sql` have **not** been validated against a live Snowflake account. The image path in both files is filled in by the deploy script.
+The Native App manifest ([app/manifest.yml](../../app/manifest.yml)), the SPCS service specification ([service_spec.yml](../../service_spec.yml)) and the `start_app` procedure in `setup_script.sql` have **not** been validated against a live Snowflake account. The image path in both files is filled in by the deploy script.
 
 ## Troubleshooting
 

@@ -35,7 +35,7 @@ Because the app runs in the client's account, there is nothing for us to deploy 
 No. The code does not yet support this end to end, and the blockers are specific:
 
 - **Nothing has run on a live account.** The manifest (`app/manifest.yml`), the application package and stage, the service specification and the in-app connection are written, but none has been tested against Snowflake.
-- **Unproven service.** The `start_service` procedure and the web endpoint have not run, so we do not yet know the app opens.
+- **Unproven service.** The `start_app` procedure and the web endpoint have not run, so we do not yet know the app opens.
 - **No release path.** Versioning, release directives and a listing are not set up. Each deploy drops and recreates the app, which cannot be used for client installs.
 
 Earlier versions of this repo also lacked a manifest, created a plain database instead of an application package, hardcoded the production image path and connected inside the container with a profile that does not exist. Those are now addressed in code and waiting on a live test.

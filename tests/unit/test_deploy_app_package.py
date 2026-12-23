@@ -145,7 +145,8 @@ def test_application_is_installed_from_the_stage():
     conn = _make_conn()
     deploy.SPCSDeployer(None, "dev").install_application(conn)
 
-    assert len(conn.cur.sql) == 3
+    # Three install statements, then the best-effort grant of the privileges not auto-granted.
+    assert len(conn.cur.sql) == 3 + len(deploy.APP_PRIVILEGE_GRANTS)
     drop, create, grant = conn.cur.sql[0], conn.cur.sql[1], conn.cur.sql[2]
     assert drop == "DROP APPLICATION IF EXISTS INTERLOCK_DEV CASCADE;"
     assert create == (
@@ -220,22 +221,23 @@ def test_app_role_can_use_the_schema_that_holds_the_procedures():
     assert "GRANT USAGE ON SCHEMA interlock_core TO APPLICATION ROLE interlock_app_public" in setup
 
 
-def test_grant_callback_is_declared_and_created_by_the_setup_script():
-    """Snowsight needs a grant_callback to start the service; the manifest must name a real one."""
+def test_manifest_v2_starts_the_service_from_the_setup_script():
+    """Version 2 has no grant_callback, so the setup script must create and call start_app."""
     manifest = yaml.safe_load((ROOT / "app" / "manifest.yml").read_text(encoding="utf-8").replace(
         deploy.IMAGE_PATH_PLACEHOLDER, "/db/schema/repo/image:latest"))
     setup = (ROOT / "setup_script.sql").read_text(encoding="utf-8")
 
-    callback = manifest["configuration"]["grant_callback"]
-    schema, procedure = callback.split(".")
-    assert f"CREATE OR REPLACE PROCEDURE {callback}(privileges ARRAY)" in setup
-    assert f"CREATE OR ALTER VERSIONED SCHEMA {schema}" in setup
-    assert f"GRANT USAGE ON PROCEDURE {callback}(ARRAY)" in setup
-    assert f"GRANT USAGE ON SCHEMA {schema} TO APPLICATION ROLE" in setup
-    assert procedure == "grant_callback"
-    # The callback must start the very service the manifest's web endpoint points at.
+    assert manifest["manifest_version"] == 2
+    assert "configuration" not in manifest  # grant_callback is not invoked under version 2
+    assert "CREATE OR REPLACE PROCEDURE app_public.start_app()" in setup
+    assert "CREATE OR ALTER VERSIONED SCHEMA app_public" in setup
+    assert "GRANT USAGE ON PROCEDURE app_public.start_app()" in setup
+    assert "\nCALL app_public.start_app();" in setup
+    # It must start the very service the manifest's web endpoint points at.
     service = manifest["artifacts"]["default_web_endpoint"]["service"]
     assert f"CREATE SERVICE IF NOT EXISTS {service}" in setup
+    # Starting is reported, never allowed to fail the install.
+    assert "EXCEPTION" in setup and "SQLERRM" in setup
 
 
 def test_service_spec_points_control_tables_at_the_app_database():
@@ -269,4 +271,35 @@ def test_service_gets_a_query_warehouse_the_app_creates():
     setup = (ROOT / "setup_script.sql").read_text(encoding="utf-8")
 
     assert "CREATE WAREHOUSE IF NOT EXISTS" in setup
-    assert setup.count("QUERY_WAREHOUSE = IDENTIFIER") == 2  # grant_callback and start_service
+    assert setup.count("QUERY_WAREHOUSE = IDENTIFIER") == 1
+
+
+def _deployer():
+    """A deployer for the dev app that never touches Snowflake."""
+    deployer = deploy.SPCSDeployer.__new__(deploy.SPCSDeployer)
+    deployer.app_name = "INTERLOCK_DEV"
+    return deployer
+
+
+def test_deploy_grants_the_one_privilege_snowflake_does_not_grant_automatically():
+    """Version 2 auto-grants the manifest privileges; imported privileges are done by hand."""
+    statements: list[str] = []
+    cur = SimpleNamespace(execute=statements.append)
+
+    _deployer().grant_account_privileges(cur)
+
+    assert statements == [
+        "GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE TO APPLICATION INTERLOCK_DEV;"]
+    manifest = yaml.safe_load((ROOT / "app" / "manifest.yml").read_text(encoding="utf-8").replace(
+        deploy.IMAGE_PATH_PLACEHOLDER, "/x"))
+    requested = {next(iter(p)) for p in manifest["privileges"]}
+    # Nothing is granted twice: the deploy never repeats what the manifest already gets.
+    assert not {name for name, _ in deploy.APP_PRIVILEGE_GRANTS} & requested
+
+
+def test_a_failed_grant_only_warns():
+    """Missing grant rights must not fail the deploy."""
+    def execute(_sql):
+        raise deploy.snowflake.connector.errors.ProgrammingError("not allowed")
+
+    _deployer().grant_account_privileges(SimpleNamespace(execute=execute))

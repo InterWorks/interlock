@@ -53,96 +53,69 @@ GRANT USAGE ON PROCEDURE interlock_core.register_reference(STRING, STRING, STRIN
 SELECT 'InterLock Native App initialized successfully!' AS message;
 
 -- ============================================================================
--- 8b. GRANT CALLBACK (starts the container service when privileges are granted)
+-- 9. CONTAINER SERVICE (FastAPI + React), started at install
 -- ============================================================================
--- Snowsight calls this after the consumer grants the privileges in manifest.yml. Without
--- it, an app with a default_web_endpoint cannot activate ("failed to start the service").
+-- manifest_version 2 grants CREATE COMPUTE POOL, CREATE WAREHOUSE and BIND SERVICE ENDPOINT
+-- before this script runs, so the app starts its own service with no consumer steps. Version 2
+-- does not call a grant_callback, so this procedure is called directly below. It is idempotent
+-- (every statement is IF NOT EXISTS) so installs, retries and upgrades can run it again.
 -- UNTESTED against a live Snowflake account.
 CREATE OR ALTER VERSIONED SCHEMA app_public;
 GRANT USAGE ON SCHEMA app_public TO APPLICATION ROLE interlock_app_public;
 
-CREATE OR REPLACE PROCEDURE app_public.grant_callback(privileges ARRAY)
+CREATE OR REPLACE PROCEDURE app_public.start_app()
 RETURNS STRING
 LANGUAGE SQL
 AS
 $$
+DECLARE
+    app_db STRING DEFAULT (SELECT CURRENT_DATABASE());
+    pool_name STRING;
+    wh_name STRING;
 BEGIN
-    -- Pool names are account-wide, so prefix with the app name.
-    LET pool_name := (SELECT CURRENT_DATABASE()) || '_COMPUTE_POOL';
+    -- Pool and warehouse names are account-wide, so prefix them with the app name.
+    pool_name := app_db || '_COMPUTE_POOL';
+    wh_name := app_db || '_WH';
 
-    IF (ARRAY_CONTAINS('CREATE COMPUTE POOL'::VARIANT, :privileges)) THEN
-        CREATE COMPUTE POOL IF NOT EXISTS IDENTIFIER(:pool_name)
-            MIN_NODES = 1
-            MAX_NODES = 1
-            INSTANCE_FAMILY = CPU_X64_XS
-            AUTO_RESUME = TRUE
-            AUTO_SUSPEND_SECS = 300;
-    END IF;
+    CREATE COMPUTE POOL IF NOT EXISTS IDENTIFIER(:pool_name)
+        MIN_NODES = 1
+        MAX_NODES = 1
+        INSTANCE_FAMILY = CPU_X64_XS
+        AUTO_RESUME = TRUE
+        AUTO_SUSPEND_SECS = 300;
 
     -- The container's session has no warehouse by default, and INSERT/UPDATE need one.
-    -- The app owns a small one and sets it as the service's query warehouse.
-    LET wh_name := (SELECT CURRENT_DATABASE()) || '_WH';
-
-    IF (ARRAY_CONTAINS('CREATE WAREHOUSE'::VARIANT, :privileges)) THEN
-        CREATE WAREHOUSE IF NOT EXISTS IDENTIFIER(:wh_name)
-            WAREHOUSE_SIZE = XSMALL
-            AUTO_SUSPEND = 60
-            AUTO_RESUME = TRUE
-            INITIALLY_SUSPENDED = TRUE;
-    END IF;
-
-    IF (ARRAY_CONTAINS('BIND SERVICE ENDPOINT'::VARIANT, :privileges)) THEN
-        -- The spec is a template: control_db tells the container to keep its control
-        -- tables in this app's own database (interlock_core), not a separate INTERLOCK_DB.
-        -- Snowflake only accepts alphanumeric or JSON values, so the name is a JSON string.
-        LET app_db := (SELECT CURRENT_DATABASE());
-        EXECUTE IMMEDIATE 'CREATE SERVICE IF NOT EXISTS interlock_core.interlock_service '
-            || 'IN COMPUTE POOL IDENTIFIER(''' || :pool_name || ''') '
-            || 'QUERY_WAREHOUSE = IDENTIFIER(''' || :wh_name || ''') '
-            || 'FROM SPECIFICATION_TEMPLATE_FILE = ''service/service_spec.yml'' '
-            || 'USING (control_db => ''"' || :app_db || '"'')';
-        GRANT SERVICE ROLE interlock_core.interlock_service!all_endpoints_usage
-            TO APPLICATION ROLE interlock_app_public;
-        -- Lets admins read service status and logs (SYSTEM$GET_SERVICE_LOGS).
-        GRANT MONITOR ON SERVICE interlock_core.interlock_service
-            TO APPLICATION ROLE interlock_app_public;
-    END IF;
-
-    RETURN 'InterLock service started';
-END;
-$$;
-
-GRANT USAGE ON PROCEDURE app_public.grant_callback(ARRAY)
-  TO APPLICATION ROLE interlock_app_public;
-
--- ============================================================================
--- 9. CONTAINER SERVICE (FastAPI + React)
--- ============================================================================
--- UNTESTED against a live Snowflake account. The consumer grants CREATE COMPUTE POOL and
--- BIND SERVICE ENDPOINT through the app's privileges (manifest), then calls
--- interlock_core.start_service('<pool>') to start the UI.
-CREATE OR REPLACE PROCEDURE interlock_core.start_service(pool_name STRING)
-RETURNS STRING
-LANGUAGE SQL
-AS
-$$
-BEGIN
-    LET app_db := (SELECT CURRENT_DATABASE());
-    LET wh_name := app_db || '_WH';
     CREATE WAREHOUSE IF NOT EXISTS IDENTIFIER(:wh_name)
-        WAREHOUSE_SIZE = XSMALL AUTO_SUSPEND = 60 AUTO_RESUME = TRUE INITIALLY_SUSPENDED = TRUE;
+        WAREHOUSE_SIZE = XSMALL
+        AUTO_SUSPEND = 60
+        AUTO_RESUME = TRUE
+        INITIALLY_SUSPENDED = TRUE;
+
+    -- The spec is a template: control_db tells the container to keep its control tables in
+    -- this app's own database (interlock_core). Snowflake only accepts alphanumeric or JSON
+    -- values for template arguments, so the name is passed as a JSON string.
     EXECUTE IMMEDIATE 'CREATE SERVICE IF NOT EXISTS interlock_core.interlock_service '
         || 'IN COMPUTE POOL IDENTIFIER(''' || :pool_name || ''') '
         || 'QUERY_WAREHOUSE = IDENTIFIER(''' || :wh_name || ''') '
         || 'FROM SPECIFICATION_TEMPLATE_FILE = ''service/service_spec.yml'' '
         || 'USING (control_db => ''"' || :app_db || '"'')';
+
     GRANT SERVICE ROLE interlock_core.interlock_service!all_endpoints_usage
         TO APPLICATION ROLE interlock_app_public;
+    -- Lets admins read service status and logs (SYSTEM$GET_SERVICE_LOGS).
     GRANT MONITOR ON SERVICE interlock_core.interlock_service
         TO APPLICATION ROLE interlock_app_public;
+
     RETURN 'InterLock service started';
+EXCEPTION
+    WHEN OTHER THEN
+        -- Report instead of failing the install, so the cause can be read and the
+        -- procedure re-run: CALL <app>.app_public.start_app();
+        RETURN 'InterLock service NOT started: ' || SQLERRM;
 END;
 $$;
 
-GRANT USAGE ON PROCEDURE interlock_core.start_service(STRING)
+GRANT USAGE ON PROCEDURE app_public.start_app()
   TO APPLICATION ROLE interlock_app_public;
+
+CALL app_public.start_app();
