@@ -27,6 +27,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import snowflake.connector
 
@@ -67,6 +68,12 @@ class Logger:
         """Execute the error operation."""
         text = Logger._format(text, args)
         print(f"{Colors.RED}❌ {text}{Colors.END}")
+
+    @staticmethod
+    def warning(text: str, *args: object) -> None:
+        """Print a warning that does not stop the deploy."""
+        text = Logger._format(text, args)
+        print(f"{Colors.YELLOW}⚠️  {text}{Colors.END}")
 
     @staticmethod
     def info(text: str, *args: object) -> None:
@@ -228,6 +235,14 @@ APP_FILES = (
     ("setup_script.sql", ""),
     ("service_spec.yml", "service"),
 )
+# Privileges the deploy grants itself. manifest_version 2 grants the compute pool, warehouse and
+# service endpoint privileges automatically at install; IMPORTED PRIVILEGES ON SNOWFLAKE DB is the
+# one Snowflake never auto-grants, so a consumer (or this deploy, for our own account) does it.
+APP_PRIVILEGE_GRANTS = (
+    ("IMPORTED PRIVILEGES ON SNOWFLAKE DB",
+     "GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE TO APPLICATION {app};"),
+)
+
 TEMPLATED_FILES = ("app/manifest.yml", "service_spec.yml")
 
 
@@ -380,6 +395,24 @@ class SPCSDeployer:
         Logger.info("Configuring application privileges...")
         cursor.execute(
             f"GRANT APPLICATION ROLE {self.app_name}.INTERLOCK_APP_PUBLIC TO ROLE ACCOUNTADMIN;")
+        self.grant_account_privileges(cursor)
+
+    def grant_account_privileges(self, cursor: Any) -> None:
+        """Best effort: grant the privilege Snowflake does not grant automatically.
+
+        This is the provider's own install, so granting here saves running SQL by hand. It
+        needs a deploy role holding the privilege WITH GRANT OPTION (see
+        docs/deployment/SNOWFLAKE_CI_SETUP.sql). A failure only warns: the deploy still
+        succeeded and the manual step still works. Clients installing from a listing grant
+        this themselves.
+        """
+        for privilege, statement in APP_PRIVILEGE_GRANTS:
+            try:
+                cursor.execute(statement.format(app=self.app_name))
+            except snowflake.connector.errors.Error as error:
+                Logger.warning(
+                    f"Could not grant {privilege} to {self.app_name} ({error}). "
+                    "Grant it manually, see docs/deployment/SPCS_DEPLOYMENT_GUIDE.md.")
 
     def run(self, dockerfile_path: str = "Dockerfile") -> bool:
         """Execute the run operation."""

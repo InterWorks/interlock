@@ -120,7 +120,7 @@ Think of it as a command center for data-platform security: you can provision us
 
 ### 🚧 Partial
 - Health-check scanners return placeholder data rather than querying `ACCOUNT_USAGE`
-- The SPCS service specification and `start_service` procedure are not yet validated against a live Snowflake account
+- The SPCS service specification and `start_app` procedure are not yet validated against a live Snowflake account
 - CI/CD pipeline has known gaps (see [../deployment/CI_CD_SETUP.md](../deployment/CI_CD_SETUP.md))
 - Databricks provider is a placeholder: reads return empty, writes are refused
 

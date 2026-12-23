@@ -67,7 +67,7 @@ An application installed straight from staged files cannot be upgraded in place,
 
 The [Dockerfile](../../Dockerfile) is a multi-stage build. Stage 1 (`node:20-slim`) builds the React frontend with `VITE_API_URL=""` so the app calls the API on the same origin. Stage 2 (`python:3.11-slim`) installs `requirements.txt`, copies the repository and the built frontend, and runs `uvicorn src.api.main:app` on port 8000, with a health check on `/health`.
 
-**Serving:** FastAPI serves both `/api/...` and the built React app (with an `index.html` fallback for client-side routes). **Not yet validated:** the SPCS service specification ([service_spec.yml](../../service_spec.yml)) and the `interlock_core.start_service` procedure in `setup_script.sql` were written from Snowflake's documented pattern and have not been run against a live account. The previous `CREATE STREAMLIT` object has been removed from `setup_script.sql`, so the app has no UI in Snowflake until the service route is verified.
+**Serving:** FastAPI serves both `/api/...` and the built React app (with an `index.html` fallback for client-side routes). **Not yet validated:** the SPCS service specification ([service_spec.yml](../../service_spec.yml)) and the `app_public.start_app` procedure in `setup_script.sql` were written from Snowflake's documented pattern and have not been run against a live account. The previous `CREATE STREAMLIT` object has been removed from `setup_script.sql`, so the app has no UI in Snowflake until the service route is verified.
 
 ## Testing the image locally
 
@@ -83,18 +83,33 @@ Outside Snowflake the app's client reads the `SNOWFLAKE_*` variables (account, u
 
 ## After deploying
 
-Open the app in Snowsight and grant the two privileges it asks for (create a compute pool, create a warehouse and bind a service endpoint). Snowsight then runs the app's `grant_callback` (`app_public.grant_callback`), which creates the compute pool `<APP>_COMPUTE_POOL` and the warehouse `<APP>_WH`, then starts the service. Activation finishes when the service is ready.
+The app starts itself. The manifest uses `manifest_version: 2`, so Snowflake grants the compute pool, warehouse and service endpoint privileges when the app is installed. The setup script then runs `app_public.start_app()`, which creates the compute pool `<APP>_COMPUTE_POOL` and the warehouse `<APP>_WH` and starts the service. Open the app from **Data Products → Apps** in Snowsight once it is ready.
 
-If you grant the privileges with SQL, Snowsight does not run the callback. Start the service yourself:
+If the service did not start, call the procedure yourself. It reports the reason if it cannot:
+
+```sql
+CALL INTERLOCK_DEV.app_public.start_app();
+SELECT SYSTEM$GET_SERVICE_STATUS('INTERLOCK_DEV.interlock_core.interlock_service');
+SHOW ENDPOINTS IN SERVICE INTERLOCK_DEV.interlock_core.interlock_service;
+```
+
+If it says a privilege is missing, an app installed from staged files in your own account may not have been auto-granted. Grant by hand, then call it again:
 
 ```sql
 GRANT CREATE COMPUTE POOL ON ACCOUNT TO APPLICATION INTERLOCK_DEV;
 GRANT CREATE WAREHOUSE ON ACCOUNT TO APPLICATION INTERLOCK_DEV;
 GRANT BIND SERVICE ENDPOINT ON ACCOUNT TO APPLICATION INTERLOCK_DEV;
-CALL INTERLOCK_DEV.app_public.grant_callback(ARRAY_CONSTRUCT('CREATE COMPUTE POOL', 'CREATE WAREHOUSE', 'BIND SERVICE ENDPOINT'));
-SELECT SYSTEM$GET_SERVICE_STATUS('INTERLOCK_DEV.interlock_core.interlock_service');
-SHOW ENDPOINTS IN SERVICE INTERLOCK_DEV.interlock_core.interlock_service;
+CALL INTERLOCK_DEV.app_public.start_app();
 ```
+
+**Role hierarchy (SQL only).** The RBAC role tree reads `SNOWFLAKE.ACCOUNT_USAGE.GRANTS_TO_ROLES`. Snowflake never grants this one automatically, so the deploy tries it for our own install. Clients, or a deploy role without grant rights, run it once as `ACCOUNTADMIN`:
+
+```sql
+GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE TO APPLICATION INTERLOCK_DEV;
+```
+
+Without it every role appears on one row with no parents. The grant lets the app see account usage and cost data, so tell clients before they approve it. ACCOUNT_USAGE can lag by up to a few hours.
+
 
 
 ```sql

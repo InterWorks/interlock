@@ -27,7 +27,7 @@ Set these in the same shell that starts the backend. Details: [LOCAL_SETUP.md](.
 
 **Terminal 1: backend** (with the connection variables set)
 ```bash
-python -m src.api.main        # http://localhost:8000  (API docs at /docs, health at /health)
+python3 -m src.api.main        # http://localhost:8000  (API docs at /docs, health at /health)
 ```
 
 **Terminal 2: frontend**
