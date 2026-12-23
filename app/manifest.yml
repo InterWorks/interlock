@@ -4,8 +4,9 @@
 # (for example /interlock_dev_img/images/interlock_dev_images/interlock_dev_images:latest).
 # manifest_version 2 grants the privileges below automatically at install, and setup_script.sql
 # starts the service itself (version 2 does not call a grant_callback).
-# IMPORTED PRIVILEGES ON SNOWFLAKE DB is not auto-granted, so it is not listed here: it stays a
-# manual SQL step for the consumer.
+# SECURITY_VIEWER is requested as a SNOWFLAKE database role. The consumer switches it on in
+# Snowsight (Permissions > Role grants for SNOWFLAKE database); it is narrower than IMPORTED
+# PRIVILEGES because it covers security metadata only, not usage and cost data.
 # UNTESTED against a live Snowflake account.
 manifest_version: 2
 
@@ -27,3 +28,8 @@ privileges:
       description: "Create a small warehouse (auto-suspends after 60 seconds) for InterLock's queries"
   - BIND SERVICE ENDPOINT:
       description: "Expose the InterLock web interface to signed-in Snowflake users"
+
+snowflake_database:
+  roles:
+    - SECURITY_VIEWER:
+        description: "Read the account's role grants (SNOWFLAKE.ACCOUNT_USAGE.GRANTS_TO_ROLES) to draw the role hierarchy"

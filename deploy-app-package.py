@@ -235,12 +235,13 @@ APP_FILES = (
     ("setup_script.sql", ""),
     ("service_spec.yml", "service"),
 )
-# Privileges the deploy grants itself. manifest_version 2 grants the compute pool, warehouse and
-# service endpoint privileges automatically at install; IMPORTED PRIVILEGES ON SNOWFLAKE DB is the
-# one Snowflake never auto-grants, so a consumer (or this deploy, for our own account) does it.
+# Grants the deploy attempts itself. manifest_version 2 grants the compute pool, warehouse and
+# service endpoint privileges automatically at install. The SNOWFLAKE database role the manifest
+# requests is not auto-granted, so a consumer switches it on in Snowsight, and this deploy tries
+# it for our own install.
 APP_PRIVILEGE_GRANTS = (
-    ("IMPORTED PRIVILEGES ON SNOWFLAKE DB",
-     "GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE TO APPLICATION {app};"),
+    ("SNOWFLAKE.SECURITY_VIEWER",
+     "GRANT DATABASE ROLE SNOWFLAKE.SECURITY_VIEWER TO APPLICATION {app};"),
 )
 
 TEMPLATED_FILES = ("app/manifest.yml", "service_spec.yml")
@@ -398,13 +399,12 @@ class SPCSDeployer:
         self.grant_account_privileges(cursor)
 
     def grant_account_privileges(self, cursor: Any) -> None:
-        """Best effort: grant the privilege Snowflake does not grant automatically.
+        """Best effort: grant the SNOWFLAKE database role Snowflake does not grant automatically.
 
-        This is the provider's own install, so granting here saves running SQL by hand. It
-        needs a deploy role holding the privilege WITH GRANT OPTION (see
-        docs/deployment/SNOWFLAKE_CI_SETUP.sql). A failure only warns: the deploy still
-        succeeded and the manual step still works. Clients installing from a listing grant
-        this themselves.
+        This is the provider's own install, so granting here saves a click in Snowsight. It
+        needs a deploy role allowed to grant that database role, which usually means
+        ACCOUNTADMIN, so a CI role will normally warn. A failure never fails the deploy.
+        Clients installing from a listing switch the role on themselves.
         """
         for privilege, statement in APP_PRIVILEGE_GRANTS:
             try:

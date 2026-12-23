@@ -413,6 +413,15 @@ def _convert_hierarchy_node(node, app_managed_roles: set) -> RoleHierarchyNode:
     )
 
 
+def _grants_are_visible(nodes: list[RoleHierarchyNode], total_count: int) -> bool:
+    """Whether the hierarchy contains any grants between roles.
+
+    A real account always has some (for example SYSADMIN under ACCOUNTADMIN), so several roles
+    with no links at all means the grants could not be read, not that none exist.
+    """
+    return total_count <= 1 or any(node.children for node in nodes)
+
+
 def _count_all_nodes(nodes: list[RoleHierarchyNode]) -> int:
     """Count roots and all descendants in a role hierarchy."""
     return sum(1 + _count_all_nodes(node.children) for node in nodes)
@@ -465,6 +474,7 @@ async def get_role_hierarchy(
     return RoleHierarchyResponse(
         roles=converted_hierarchy,
         total_count=total_count,
+        grants_visible=_grants_are_visible(converted_hierarchy, total_count),
     )
 
 

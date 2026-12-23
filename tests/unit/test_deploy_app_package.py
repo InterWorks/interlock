@@ -281,20 +281,20 @@ def _deployer():
     return deployer
 
 
-def test_deploy_grants_the_one_privilege_snowflake_does_not_grant_automatically():
-    """Version 2 auto-grants the manifest privileges; imported privileges are done by hand."""
+def test_deploy_grants_the_snowflake_role_the_manifest_requests():
+    """Version 2 auto-grants the manifest privileges; the SNOWFLAKE database role is separate."""
     statements: list[str] = []
     cur = SimpleNamespace(execute=statements.append)
 
     _deployer().grant_account_privileges(cur)
 
     assert statements == [
-        "GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE TO APPLICATION INTERLOCK_DEV;"]
+        "GRANT DATABASE ROLE SNOWFLAKE.SECURITY_VIEWER TO APPLICATION INTERLOCK_DEV;"]
     manifest = yaml.safe_load((ROOT / "app" / "manifest.yml").read_text(encoding="utf-8").replace(
         deploy.IMAGE_PATH_PLACEHOLDER, "/x"))
-    requested = {next(iter(p)) for p in manifest["privileges"]}
-    # Nothing is granted twice: the deploy never repeats what the manifest already gets.
-    assert not {name for name, _ in deploy.APP_PRIVILEGE_GRANTS} & requested
+    requested = {f"SNOWFLAKE.{next(iter(r))}" for r in manifest["snowflake_database"]["roles"]}
+    # The deploy grants exactly the SNOWFLAKE roles the manifest asks for, and nothing else.
+    assert {name for name, _ in deploy.APP_PRIVILEGE_GRANTS} == requested
 
 
 def test_a_failed_grant_only_warns():

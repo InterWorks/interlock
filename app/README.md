@@ -10,6 +10,6 @@ InterLock is a governance control plane for your Snowflake account: role-based a
 
 If the app does not open, check that the service started: `CALL <app_name>.app_public.start_app();` starts it and returns the reason if it cannot.
 
-To draw the role hierarchy, the app reads `SNOWFLAKE.ACCOUNT_USAGE`. Snowflake only lets you grant that with SQL, as `ACCOUNTADMIN`: `GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE TO APPLICATION <app_name>;`. Without it the RBAC role tree shows every role on one row. This also gives the app visibility of the account's usage and cost data. ACCOUNT_USAGE can lag by up to a few hours, so new roles and grants appear late.
+To draw the role hierarchy, the app reads `SNOWFLAKE.ACCOUNT_USAGE.GRANTS_TO_ROLES`. Open the app in Snowsight, go to **Permissions → Role grants for SNOWFLAKE database**, and switch on `SECURITY_VIEWER` (or run `GRANT DATABASE ROLE SNOWFLAKE.SECURITY_VIEWER TO APPLICATION <app_name>;` as `ACCOUNTADMIN`). It covers security metadata only, not usage or cost data. Without it the RBAC role tree shows every role on one row. ACCOUNT_USAGE can lag by up to a few hours, so new roles and grants appear late.
 
 Grant the `INTERLOCK_APP_PUBLIC` application role to anyone who should use the app.

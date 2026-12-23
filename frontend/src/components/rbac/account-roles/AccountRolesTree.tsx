@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import ReactFlow, { Node, Edge, Background, Controls, MiniMap, Handle, Position } from 'reactflow'
 import 'reactflow/dist/style.css'
 import { useArchiveRole, useAutoRevokeStatus, useRoleDetails, useRoleHierarchy, useReconciliationDrift } from '@/hooks/useRBAC'
-import { Loader, Settings, Users, GitBranch, Eye, Copy, X, Shield, Search, Zap, Lightbulb, Package, ChevronDown, ChevronUp } from 'lucide-react'
+import { Loader, Settings, Users, GitBranch, Eye, Copy, X, Shield, Search, Zap, Lightbulb, Package, ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react'
 import { getLayoutedElements } from '@/utils/layout'
 import RoleDetailsModal from './RoleDetailsModal'
 import { TabHeader } from '../../ui/TabHeader'
@@ -233,6 +233,26 @@ export default function AccountRolesTree({ onNavigateToTab }: AccountRolesTreePr
           </button>
         }
       />
+
+      {hierarchyData?.grants_visible === false && (
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200"
+        >
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+          <div>
+            <p className="font-semibold">Role grants are not visible, so roles cannot be shown as a tree.</p>
+            <p className="mt-1">
+              In Snowsight, open InterLock, go to Permissions, then Role grants for SNOWFLAKE
+              database, and switch on SECURITY_VIEWER. Or run{' '}
+              <code className="rounded bg-amber-100 px-1 dark:bg-amber-900/40">
+                GRANT DATABASE ROLE SNOWFLAKE.SECURITY_VIEWER TO APPLICATION &lt;app_name&gt;;
+              </code>{' '}
+              as ACCOUNTADMIN. New grants can take a few hours to appear.
+            </p>
+          </div>
+        </div>
+      )}
 
       {showQuickStartTemplates && (
         <div className="card p-0">
