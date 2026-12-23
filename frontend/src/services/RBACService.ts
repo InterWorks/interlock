@@ -12,6 +12,9 @@ import type {
   RoleHierarchyResponse,
   RoleDefinition,
   RoleDetails,
+  RoleReview,
+  AdoptRoleRequest,
+  AdoptRoleResponse,
   AutoRevokeStatus,
   GovernanceReadinessResponse,
   ReconciliationDriftResponse,
@@ -84,6 +87,19 @@ export class RBACService extends BaseApiService {
 
   public async getRoleDetails(roleName: string) {
     const response = await this.get<RoleDetails>(`/roles/${encodeURIComponent(roleName)}/details`)
+    return response.data
+  }
+
+  public async getRoleReview(roleName: string) {
+    const response = await this.get<RoleReview>(`/roles/${encodeURIComponent(roleName)}/review`)
+    return response.data
+  }
+
+  public async adoptRole(roleName: string, data: AdoptRoleRequest) {
+    const response = await this.post<AdoptRoleResponse>(
+      `/roles/${encodeURIComponent(roleName)}/adopt`,
+      data,
+    )
     return response.data
   }
 

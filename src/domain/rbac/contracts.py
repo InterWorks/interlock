@@ -167,6 +167,10 @@ class RBACExecutionGateway(Protocol):
         """Fetch current PARENT -> [CHILDREN] hierarchy from the provider"""
         ...
 
+    def get_role_users(self, role_name: str) -> list[str]:
+        """Fetch the users the provider currently has this role granted to"""
+        ...
+
     def list_databases(self) -> list[str]:
         """Fetch databases that can hold database roles.
 

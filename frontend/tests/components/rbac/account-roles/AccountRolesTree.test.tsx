@@ -12,6 +12,8 @@ vi.mock('@/hooks/useRBAC', () => ({
   useAutoRevokeStatus: () => ({ data: undefined }),
   useArchiveRole: () => ({ mutate: vi.fn(), isPending: false }),
   useRoleDetails: () => ({ data: undefined, isLoading: false }),
+  useRoleReview: () => ({ data: undefined, isLoading: false, error: null }),
+  useAdoptRole: () => ({ mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false }),
 }))
 // The graph library needs a real layout engine; the banner does not.
 vi.mock('reactflow', () => ({

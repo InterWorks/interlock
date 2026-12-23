@@ -492,6 +492,17 @@ class SnowflakeRBACExecutionGateway(RBACExecutionGateway, DatabaseRoleGateway):
         """
         return self._fetch_rows(sql, (role_name,))
 
+    def get_role_users(self, role_name: str) -> list[str]:
+        """Users this account role is granted to, from the account usage catalog."""
+        sql = """
+        SELECT GRANTEE_NAME
+        FROM SNOWFLAKE.ACCOUNT_USAGE.GRANTS_TO_USERS
+        WHERE ROLE = %s AND DELETED_ON IS NULL
+        ORDER BY GRANTEE_NAME
+        """
+        rows = self._fetch_rows(sql, (role_name,))
+        return [str(row.get("GRANTEE_NAME") or row.get("grantee_name")) for row in rows]
+
     # -- statement construction ---------------------------------------
 
     def sql_create_database_role(self, database_name: str, role_name: str) -> str:

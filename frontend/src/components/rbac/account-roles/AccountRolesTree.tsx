@@ -7,6 +7,7 @@ import { getLayoutedElements } from '@/utils/layout'
 import RoleDetailsModal from './RoleDetailsModal'
 import { TabHeader } from '../../ui/TabHeader'
 import QuickStartTemplates from './QuickStartTemplates'
+import { RoleReviewModal } from './RoleReviewModal'
 import { Modal } from '@/components/ui/Modal'
 import { PrivilegeManager } from '../role-management/PrivilegeManager'
 import { GrantRoleForm } from '../role-management/GrantRoleForm'
@@ -63,6 +64,7 @@ export default function AccountRolesTree({ onNavigateToTab }: AccountRolesTreePr
   const [showAllBranches, setShowAllBranches] = useState(false)
   const [driftOverlay, setDriftOverlay] = useState(false)
   const [showQuickStartTemplates, setShowQuickStartTemplates] = useState(false)
+  const [reviewRole, setReviewRole] = useState<string | null>(null)
   const [activeAction, setActiveAction] = useState<'grants' | 'assign' | 'add-child' | 'clone' | null>(null)
 
   // Data fetching
@@ -468,6 +470,14 @@ export default function AccountRolesTree({ onNavigateToTab }: AccountRolesTreePr
                 </button>
 
                 <button
+                  onClick={() => setReviewRole(selectedRole)}
+                  className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 rounded-lg text-sm font-medium text-slate-900 dark:text-white transition-colors"
+                >
+                  <Shield size={16} className="text-primary-600" />
+                  {selectedRoleNode?.is_app_managed ? 'Review Role' : 'Review & Add to Control Table'}
+                </button>
+
+                <button
                   onClick={() => setActiveAction('clone')}
                   className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 rounded-lg text-sm font-medium text-slate-900 dark:text-white transition-colors"
                 >
@@ -521,6 +531,8 @@ export default function AccountRolesTree({ onNavigateToTab }: AccountRolesTreePr
           </div>
         </div>
       </div>
+
+      <RoleReviewModal roleName={reviewRole} onClose={() => setReviewRole(null)} />
 
       <RoleDetailsModal
         isOpen={detailsOpen}

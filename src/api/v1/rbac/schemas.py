@@ -229,6 +229,47 @@ class DriftItem(BaseModel):
     actual_state: str
     severity: str  # CRITICAL, HIGH, MEDIUM, LOW
     details: dict[str, Any]
+    # Display fields the Reconciliation tab reads. They default to empty so older callers
+    # that only set the fields above still validate.
+    id: str = ""
+    type: str = ""  # 'missing_role' (control table only) or 'extra_role' (account only)
+    description: str = ""
+    current_state: str = ""
+    remediation_action: str = ""
+
+
+class GrantItem(BaseModel):
+    """One privilege granted to a role"""
+    privilege: str
+    object_type: str
+    object_name: str | None = None
+    with_grant_option: bool = False
+
+
+class RoleReviewResponse(BaseModel):
+    """Everything needed to decide whether an account role belongs in the control table"""
+    role_name: str
+    in_control_table: bool
+    is_protected: bool = False
+    business_owner: str | None = None
+    parent_roles: list[str] = []
+    child_roles: list[str] = []
+    grants: list[GrantItem] = []
+    users: list[str] = []
+
+
+class AdoptRoleRequest(BaseModel):
+    """Request to record an existing account role in the control table"""
+    business_owner: str | None = None
+    import_user_bindings: bool = True
+
+
+class AdoptRoleResponse(BaseModel):
+    """Result of adopting a role"""
+    success: bool
+    role_name: str
+    parent_role: str | None = None
+    bindings_imported: int = 0
 
 
 class ReconciliationDriftResponse(BaseModel):
