@@ -9,6 +9,7 @@ import { NAV_ITEMS } from '@/config/navigation'
 import { API_BASE_URL } from '@/api/client'
 import SetupWizardModal from '@/components/setup/SetupWizardModal'
 import { SetupWizardHeader } from '@/components/setup/SetupWizardHeader'
+import { SessionExpiredBanner } from '@/components/ui/SessionExpiredBanner'
 
 const SettingsPage = lazy(() => import('@/pages/Settings'))
 
@@ -59,6 +60,7 @@ export default function Layout({ children }: LayoutProps) {
         color: `rgb(var(--color-text-primary))`,
       }}
     >
+      <SessionExpiredBanner />
       {/* Sidebar */}
       <aside
         className="w-64 border-r shadow-sm flex flex-col"

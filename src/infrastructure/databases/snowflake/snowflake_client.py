@@ -27,7 +27,7 @@ except ImportError:  # pragma: no cover - exercised in environments without the 
     _DRIVER_ERRORS = (OSError,)
 
 from src.infrastructure.databases.base_client import BaseDatabaseClient
-from src.infrastructure.databases.provider_auth import record_if_auth_expired
+from src.infrastructure.databases.provider_auth import is_auth_expired, record_if_auth_expired
 
 #: File Snowflake Container Services writes the service's OAuth token to.
 NATIVE_APP_TOKEN_PATH = "/snowflake/session/token"
@@ -158,11 +158,28 @@ class SnowflakeClient(BaseDatabaseClient):
         record_if_auth_expired(error)
         return error
 
+    def _recover_session(self, error: str) -> bool:
+        """Reconnect after the session behind this connection has expired.
+
+        A connection that Snowflake has expired never works again, but ``connect`` only runs
+        when there is no connection, so without this every later query would fail until the
+        process restarted. Reconnecting re-reads the service's refreshed OAuth token.
+        Returns True when a fresh connection is ready, so the caller can retry once.
+        """
+        if not is_auth_expired(error):
+            return False
+        try:
+            self.close()
+        except _DRIVER_ERRORS:
+            self._conn = None  # the dead connection cannot be closed cleanly; drop it anyway
+        return self.connect()
+
     def execute(
             self,
             sql: str,
             params: Any | None = None,
-            use_cache: bool = True) -> tuple[Any | None, str | None]:
+            use_cache: bool = True,
+            _retried: bool = False) -> tuple[Any | None, str | None]:
         """
         Execute a SQL query and return (cursor, error_message).
 
@@ -238,6 +255,8 @@ class SnowflakeClient(BaseDatabaseClient):
                 cursor.execute(sql)
             return cursor, None
         except _DRIVER_ERRORS as e:
+            if not _retried and self._recover_session(str(e)):
+                return self.execute(sql, params, use_cache, _retried=True)
             return None, self._failure(str(e))
 
     @staticmethod
@@ -257,7 +276,8 @@ class SnowflakeClient(BaseDatabaseClient):
     def _fetch_direct(
             self,
             sql: str,
-            params: tuple[Any, ...] | None = None) -> tuple[
+            params: tuple[Any, ...] | None = None,
+            _retried: bool = False) -> tuple[
                 list[dict[str, Any]] | None, str | None]:
         """Direct database fetch without caching"""
         if not self._conn and not self.connect():
@@ -282,6 +302,8 @@ class SnowflakeClient(BaseDatabaseClient):
                         typed_results.append(row)
             return typed_results, None
         except _DRIVER_ERRORS as e:
+            if not _retried and self._recover_session(str(e)):
+                return self._fetch_direct(sql, params, _retried=True)
             return None, self._failure(str(e))
 
     @property

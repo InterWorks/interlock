@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { isSessionInterruption, SESSION_EXPIRED_EVENT } from './sessionExpiry'
 
 // Same-origin ('') in production builds, where FastAPI serves the SPA and the API
 // together. VITE_API_URL overrides it; the dev server defaults to the local backend.
@@ -12,12 +13,15 @@ export const apiClient = axios.create({
   },
 })
 
-// Optional: Add interceptors for global error handling or logging
+// Global error handling: log every failure, and tell the app when the session has ended so
+// it can ask the user to reload instead of leaving pages quietly broken.
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-  // Handle global errors here (e.g., redirect to login on 401)
-  console.error('API Error:', error.response?.data || error.message)
-  return Promise.reject(error)
+    console.error('API Error:', error.response?.data || error.message)
+    if (isSessionInterruption(error)) {
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+    }
+    return Promise.reject(error)
   }
 )
