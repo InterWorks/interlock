@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import ReactFlow, { Node, Edge, Background, Controls, MiniMap, Handle, Position } from 'reactflow'
 import 'reactflow/dist/style.css'
 import { useArchiveRole, useAutoRevokeStatus, useRoleDetails, useRoleHierarchy, useReconciliationDrift } from '@/hooks/useRBAC'
-import { Loader, Settings, Users, GitBranch, Eye, Copy, X, Shield, Search, Zap, Lightbulb, Package, ChevronDown, ChevronUp } from 'lucide-react'
+import { Loader, Settings, Users, GitBranch, Eye, Copy, X, Shield, Search, Zap, Lightbulb, Package, ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react'
 import { getLayoutedElements } from '@/utils/layout'
 import RoleDetailsModal from './RoleDetailsModal'
 import { TabHeader } from '../../ui/TabHeader'
@@ -21,7 +21,13 @@ interface RoleNode {
 }
 
 interface AccountRolesTreeProps {
-  onNavigateToTab?: (tabId: string, data?: Record<string, any>) => void
+  onNavigateToTab?: (tabId: string, data?: { focusRole?: string }) => void
+}
+
+interface RoleNodeData {
+  role_name: string
+  role_scope?: string
+  onClick: () => void
 }
 
 const SYSTEM_ROLES = new Set(['ACCOUNTADMIN', 'SECURITYADMIN', 'USERADMIN', 'SYSADMIN', 'PUBLIC', 'ORGADMIN', 'SNOWFLAKE_LEARNING_ROLE'])
@@ -29,7 +35,7 @@ const LARGE_HIERARCHY_THRESHOLD = 500
 const COLLAPSE_DEPTH = 2
 
 // Define custom node component to include ReactFlow target & source handles
-const CustomRoleNode = ({ data }: { data: any }) => {
+const CustomRoleNode = ({ data }: { data: RoleNodeData }) => {
   return (
     <div
       className="p-2 cursor-pointer font-medium text-white drop-shadow-lg text-center h-full w-full flex flex-col justify-center"
@@ -119,7 +125,7 @@ export default function AccountRolesTree({ onNavigateToTab }: AccountRolesTreePr
     (driftData?.drift_items || []).map((item) => item.role_name.toUpperCase()),
   ), [driftData])
 
-  const getRoleColor = (roleName: string, isAppManaged: boolean): string => {
+  const getRoleColor = useCallback((roleName: string, isAppManaged: boolean): string => {
     const isSystemRole = SYSTEM_ROLES.has(roleName.toUpperCase())
 
     if (isSystemRole) return '#8b5cf6'
@@ -127,7 +133,7 @@ export default function AccountRolesTree({ onNavigateToTab }: AccountRolesTreePr
     if (temporaryGrantOverlay && temporaryGrantRoles.has(roleName.toUpperCase())) return '#f59e0b'
 
     return isAppManaged ? '#3b82f6' : '#ef4444'
-  }
+  }, [driftOverlay, driftedRoles, temporaryGrantOverlay, temporaryGrantRoles])
 
   // Build ReactFlow nodes and edges
   const { nodes, edges } = useMemo(() => {
@@ -201,7 +207,7 @@ export default function AccountRolesTree({ onNavigateToTab }: AccountRolesTreePr
 
     // Apply vertical hierarchy layout (TB = Top to Bottom)
     return getLayoutedElements(rawNodes, rawEdges, 'TB')
-  }, [hierarchyData, roleSearch, objectSearch, userSearch, selectedRole, lineageRoleNames, temporaryGrantOverlay, temporaryGrantRoles, driftOverlay, driftedRoles, isLargeHierarchy, showAllBranches, lineageOnly])
+  }, [hierarchyData, roleSearch, selectedRole, lineageRoleNames, getRoleColor, isLargeHierarchy, showAllBranches, lineageOnly])
 
   if (isLoading) {
     return (
@@ -233,6 +239,26 @@ export default function AccountRolesTree({ onNavigateToTab }: AccountRolesTreePr
           </button>
         }
       />
+
+      {hierarchyData?.grants_visible === false && (
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200"
+        >
+          <AlertTriangle size={18} className="mt-0.5 shrink-0" />
+          <div>
+            <p className="font-semibold">Role grants are not visible, so roles cannot be shown as a tree.</p>
+            <p className="mt-1">
+              In Snowsight, open InterLock, go to Permissions, then Role grants for SNOWFLAKE
+              database, and switch on SECURITY_VIEWER. Or run{' '}
+              <code className="rounded bg-amber-100 px-1 dark:bg-amber-900/40">
+                GRANT DATABASE ROLE SNOWFLAKE.SECURITY_VIEWER TO APPLICATION &lt;app_name&gt;;
+              </code>{' '}
+              as ACCOUNTADMIN. New grants can take a few hours to appear.
+            </p>
+          </div>
+        </div>
+      )}
 
       {showQuickStartTemplates && (
         <div className="card p-0">

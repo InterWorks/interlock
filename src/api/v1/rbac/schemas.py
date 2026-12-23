@@ -217,6 +217,9 @@ class RoleHierarchyResponse(BaseModel):
     """Response for role hierarchy"""
     roles: list[RoleHierarchyNode]
     total_count: int
+    # False when there are several roles but no grants between them, which means the caller
+    # cannot see the account's role grants (for the app, SECURITY_VIEWER is not switched on).
+    grants_visible: bool = True
 
 
 class DriftItem(BaseModel):

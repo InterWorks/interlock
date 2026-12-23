@@ -9,6 +9,8 @@ export interface RoleHierarchyNode {
 export interface RoleHierarchyResponse {
   roles: RoleHierarchyNode[]
   total_count: number
+  // False when the account's role grants could not be read, so the tree has no branches.
+  grants_visible?: boolean
 }
 
 export interface DriftItem {

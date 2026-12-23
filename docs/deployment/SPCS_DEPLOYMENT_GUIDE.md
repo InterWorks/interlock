@@ -102,13 +102,13 @@ GRANT BIND SERVICE ENDPOINT ON ACCOUNT TO APPLICATION INTERLOCK_DEV;
 CALL INTERLOCK_DEV.app_public.start_app();
 ```
 
-**Role hierarchy (SQL only).** The RBAC role tree reads `SNOWFLAKE.ACCOUNT_USAGE.GRANTS_TO_ROLES`. Snowflake never grants this one automatically, so the deploy tries it for our own install. Clients, or a deploy role without grant rights, run it once as `ACCOUNTADMIN`:
+**Role hierarchy.** The RBAC role tree reads `SNOWFLAKE.ACCOUNT_USAGE.GRANTS_TO_ROLES`, so the manifest requests the `SECURITY_VIEWER` role from the `SNOWFLAKE` database. Snowflake does not grant it automatically. As `ACCOUNTADMIN`, open the app in Snowsight, go to **Permissions → Role grants for SNOWFLAKE database** and switch `SECURITY_VIEWER` on. Or run:
 
 ```sql
-GRANT IMPORTED PRIVILEGES ON DATABASE SNOWFLAKE TO APPLICATION INTERLOCK_DEV;
+GRANT DATABASE ROLE SNOWFLAKE.SECURITY_VIEWER TO APPLICATION INTERLOCK_DEV;
 ```
 
-Without it every role appears on one row with no parents. The grant lets the app see account usage and cost data, so tell clients before they approve it. ACCOUNT_USAGE can lag by up to a few hours.
+The deploy tries this grant for our own install, but a CI role usually cannot, so expect a warning there. `SECURITY_VIEWER` covers security metadata (roles, users, grants), not usage or cost data. Without it every role appears on one row with no parents. ACCOUNT_USAGE can lag by up to a few hours.
 
 
 
