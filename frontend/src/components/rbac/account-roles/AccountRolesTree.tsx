@@ -35,6 +35,28 @@ const SYSTEM_ROLES = new Set(['ACCOUNTADMIN', 'SECURITYADMIN', 'USERADMIN', 'SYS
 const LARGE_HIERARCHY_THRESHOLD = 500
 const COLLAPSE_DEPTH = 2
 
+// Drop an edge A->C when C is still reachable from A through other roles.
+// Reachability (and so effective access) is unchanged; only shortcut lines go.
+const removeRedundantEdges = (edges: Edge[]): Edge[] => {
+  const adjacency = new Map<string, string[]>()
+  edges.forEach((e) => adjacency.set(e.source, [...(adjacency.get(e.source) ?? []), e.target]))
+
+  const reachableIndirectly = (source: string, target: string): boolean => {
+    const seen = new Set<string>([source])
+    const stack = (adjacency.get(source) ?? []).filter((n) => n !== target)
+    while (stack.length) {
+      const node = stack.pop() as string
+      if (node === target) return true
+      if (seen.has(node)) continue
+      seen.add(node)
+      stack.push(...(adjacency.get(node) ?? []))
+    }
+    return false
+  }
+
+  return edges.filter((e) => !reachableIndirectly(e.source, e.target))
+}
+
 // Define custom node component to include ReactFlow target & source handles
 const CustomRoleNode = ({ data }: { data: RoleNodeData }) => {
   return (
@@ -62,6 +84,7 @@ export default function AccountRolesTree({ onNavigateToTab }: AccountRolesTreePr
   const [lineageOnly, setLineageOnly] = useState(false)
   const [temporaryGrantOverlay, setTemporaryGrantOverlay] = useState(false)
   const [showAllBranches, setShowAllBranches] = useState(false)
+  const [simplifyLinks, setSimplifyLinks] = useState(true)
   const [driftOverlay, setDriftOverlay] = useState(false)
   const [showQuickStartTemplates, setShowQuickStartTemplates] = useState(false)
   const [reviewRole, setReviewRole] = useState<string | null>(null)
@@ -182,16 +205,24 @@ export default function AccountRolesTree({ onNavigateToTab }: AccountRolesTreePr
       }
 
       if (parentId) {
-        rawEdges.push({
-          id: `edge-${parentId}-${nodeId}`,
-          source: parentId,
-          target: nodeId,
-          animated: highlighted,
-          style: {
-            stroke: highlighted ? '#0ea5e9' : '#cbd5e1',
-            strokeWidth: highlighted ? 2 : 1,
-          },
-        })
+        const edgeId = `edge-${parentId}-${nodeId}`
+        const touchesSelected = selectedRole !== null
+          && (parentId === `role-${selectedRole}` || nodeId === `role-${selectedRole}`)
+        if (!rawEdges.some((e) => e.id === edgeId)) {
+          rawEdges.push({
+            id: edgeId,
+            source: parentId,
+            target: nodeId,
+            type: 'smoothstep',
+            animated: highlighted,
+            style: {
+              stroke: touchesSelected ? '#fbbf24' : highlighted ? '#0ea5e9' : '#cbd5e1',
+              strokeWidth: touchesSelected ? 3 : highlighted ? 1.5 : 1,
+              opacity: selectedRole && !touchesSelected ? 0.35 : 1,
+              strokeDasharray: '5 5',
+            },
+          })
+        }
       }
 
       if (role.children && Array.isArray(role.children) && (!isLargeHierarchy || showAllBranches || depth < COLLAPSE_DEPTH || lineageOnly)) {
@@ -208,8 +239,8 @@ export default function AccountRolesTree({ onNavigateToTab }: AccountRolesTreePr
     }
 
     // Apply vertical hierarchy layout (TB = Top to Bottom)
-    return getLayoutedElements(rawNodes, rawEdges, 'TB')
-  }, [hierarchyData, roleSearch, selectedRole, lineageRoleNames, getRoleColor, isLargeHierarchy, showAllBranches, lineageOnly])
+    return getLayoutedElements(rawNodes, simplifyLinks ? removeRedundantEdges(rawEdges) : rawEdges, 'TB')
+  }, [hierarchyData, roleSearch, selectedRole, lineageRoleNames, getRoleColor, isLargeHierarchy, showAllBranches, lineageOnly, simplifyLinks])
 
   if (isLoading) {
     return (
@@ -325,6 +356,15 @@ export default function AccountRolesTree({ onNavigateToTab }: AccountRolesTreePr
               className="h-4 w-4"
             />
             Lineage only
+          </label>
+          <label className="flex items-center gap-2 self-end pb-2 text-sm font-medium text-slate-700 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={simplifyLinks}
+              onChange={(event) => setSimplifyLinks(event.target.checked)}
+              className="h-4 w-4"
+            />
+            Simplify redundant links
           </label>
           <label className="flex items-center gap-2 self-end pb-2 text-sm font-medium text-slate-700 dark:text-slate-300">
             <input
