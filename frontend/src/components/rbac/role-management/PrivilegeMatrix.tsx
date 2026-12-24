@@ -69,11 +69,26 @@ const PRIVILEGE_CATEGORIES: PrivilegeCategory[] = [
 interface PrivilegeMatrixProps {
   selectedPrivileges: string[]
   onPrivilegesChange: (privileges: string[]) => void
+  /** Privileges the role already holds on the chosen object; marked "Granted". */
+  grantedPrivileges?: string[]
+  /** When set, only the privilege group for that object type is listed. */
+  objectType?: string
+}
+
+const CATEGORY_BY_OBJECT_TYPE: Record<string, string> = {
+  DATABASE: 'Database Privileges',
+  SCHEMA: 'Schema Privileges',
+  TABLE: 'Table/View Privileges',
+  VIEW: 'Table/View Privileges',
+  WAREHOUSE: 'Warehouse Privileges',
+  ROLE: 'Role Privileges',
 }
 
 export default function PrivilegeMatrix({
   selectedPrivileges,
   onPrivilegesChange,
+  grantedPrivileges = [],
+  objectType,
 }: PrivilegeMatrixProps) {
   const [searchQuery, setSearchQuery] = useState('')
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(
@@ -81,18 +96,22 @@ export default function PrivilegeMatrix({
   )
 
   const filteredCategories = useMemo(() => {
+    const scoped = CATEGORY_BY_OBJECT_TYPE[(objectType ?? '').toUpperCase()]
+    const categories = scoped
+      ? PRIVILEGE_CATEGORIES.filter((category) => category.name === scoped)
+      : PRIVILEGE_CATEGORIES
     if (!searchQuery.trim()) {
-      return PRIVILEGE_CATEGORIES
+      return categories
     }
 
     const query = searchQuery.toLowerCase()
-    return PRIVILEGE_CATEGORIES.map((category) => ({
+    return categories.map((category) => ({
       ...category,
       privileges: category.privileges.filter((p) =>
         p.toLowerCase().includes(query)
       ),
     })).filter((category) => category.privileges.length > 0)
-  }, [searchQuery])
+  }, [searchQuery, objectType])
 
   const toggleCategory = (categoryName: string) => {
     const newExpanded = new Set(expandedCategories)
@@ -152,7 +171,7 @@ export default function PrivilegeMatrix({
   }, [selectedPrivileges])
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Search */}
       <div className="relative">
         <Search
@@ -164,17 +183,17 @@ export default function PrivilegeMatrix({
           placeholder="Search privileges..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          className="w-full pl-10 pr-4 py-2 border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800"
+          className="w-full pl-10 pr-4 py-1.5 text-sm border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800"
         />
       </div>
 
       {/* Summary */}
-      <div className="p-3 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 rounded-lg text-sm">
+      <div className="px-3 py-1.5 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 rounded-lg text-xs">
         <strong>{selectedPrivileges.length}</strong> privilege(s) selected
       </div>
 
       {/* Categories */}
-      <div className="space-y-3">
+      <div className="space-y-2">
         {filteredCategories.map((category) => {
           const stats = categoryStats.find((s) => s.name === category.name)
           const isExpanded = expandedCategories.has(category.name)
@@ -187,7 +206,7 @@ export default function PrivilegeMatrix({
               {/* Category Header */}
               <button
                 onClick={() => toggleCategory(category.name)}
-                className="w-full px-4 py-3 flex items-center justify-between bg-slate-50 dark:bg-slate-900/50 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors"
+                className="w-full px-3 py-2 flex items-center justify-between bg-slate-50 dark:bg-slate-900/50 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors"
               >
                 <div className="flex items-center space-x-3 flex-1">
                   {isExpanded ? (
@@ -221,34 +240,41 @@ export default function PrivilegeMatrix({
 
               {/* Privileges List */}
               {isExpanded && (
-                <div className="p-4 bg-white dark:bg-slate-800 space-y-3 border-t border-slate-200 dark:border-slate-700">
+                <div className="p-3 bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700">
                   {category.privileges.length === 0 && (
-                    <div className="text-sm text-slate-500 text-center py-4">
+                    <div className="text-sm text-slate-500 text-center py-2">
                       No privileges match your search
                     </div>
                   )}
-                  {category.privileges.map((privilege) => {
-                    const isSelected = selectedPrivileges.includes(privilege)
-                    return (
-                      <label
-                        key={privilege}
-                        className="flex items-center space-x-3 p-2 hover:bg-slate-50 dark:hover:bg-slate-700/50 rounded cursor-pointer transition-colors"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => togglePrivilege(privilege)}
-                          className="w-4 h-4 rounded border-slate-300 dark:border-slate-600 text-primary-600 focus:ring-primary-500"
-                        />
-                        <code className="font-mono text-sm flex-1">
-                          {privilege}
-                        </code>
-                        {isSelected && (
-                          <span className="inline-block w-2 h-2 bg-primary-600 rounded-full"></span>
-                        )}
-                      </label>
-                    )
-                  })}
+                  <div className="flex flex-wrap gap-2">
+                    {category.privileges.map((privilege) => {
+                      const isSelected = selectedPrivileges.includes(privilege)
+                      const isGranted = grantedPrivileges.includes(privilege)
+                      return (
+                        <label
+                          key={privilege}
+                          className={`flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1 text-xs transition-colors ${
+                            isSelected
+                              ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20'
+                              : 'border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-700/50'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={() => togglePrivilege(privilege)}
+                            className="h-3.5 w-3.5 rounded border-slate-300 text-primary-600 focus:ring-primary-500"
+                          />
+                          <code className="font-mono">{privilege}</code>
+                          {isGranted && (
+                            <span className="rounded-full bg-emerald-100 px-1.5 text-[9px] font-bold uppercase text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
+                              Granted
+                            </span>
+                          )}
+                        </label>
+                      )
+                    })}
+                  </div>
                 </div>
               )}
             </div>
