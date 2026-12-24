@@ -494,9 +494,19 @@ def _grants_are_visible(nodes: list[RoleHierarchyNode], total_count: int) -> boo
     return total_count <= 1 or any(node.children for node in nodes)
 
 
+def _collect_role_names(nodes: list[RoleHierarchyNode], names: set[str]) -> None:
+    """Gather role names, visiting each role once even if it has several parents."""
+    for node in nodes:
+        if node.role_name not in names:
+            names.add(node.role_name)
+            _collect_role_names(node.children, names)
+
+
 def _count_all_nodes(nodes: list[RoleHierarchyNode]) -> int:
-    """Count roots and all descendants in a role hierarchy."""
-    return sum(1 + _count_all_nodes(node.children) for node in nodes)
+    """Count distinct roles in a role hierarchy."""
+    names: set[str] = set()
+    _collect_role_names(nodes, names)
+    return len(names)
 
 
 def _last_query_age_days(last_query_execution: str | None) -> int | None:

@@ -99,10 +99,15 @@ export default function AccountRolesTree({ onNavigateToTab }: AccountRolesTreePr
   const allRoles = useMemo(() => {
     if (!hierarchyData?.roles || !Array.isArray(hierarchyData.roles)) return []
 
+    // A role granted to several parents appears several times in the tree; count it once.
     const roles: RoleNode[] = []
+    const seen = new Set<string>()
     const collectRoles = (node: RoleNode) => {
       if (node && node.role_name) {
-        roles.push(node)
+        if (!seen.has(node.role_name)) {
+          seen.add(node.role_name)
+          roles.push(node)
+        }
         if (node.children && Array.isArray(node.children)) {
           node.children.forEach(collectRoles)
         }
