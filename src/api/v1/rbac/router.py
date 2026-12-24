@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 
 from src.api.dependencies import (
     get_hierarchy_visualization_service,
@@ -21,6 +22,8 @@ from src.api.v1.rbac import grants as _rbac_grants
 from src.api.v1.rbac import remediation as _rbac_remediation
 from src.api.v1.rbac import role_mutation as _rbac_role_mutation
 from src.api.v1.rbac.schemas import (
+    AdoptRoleRequest,
+    AdoptRoleResponse,
     CreateRoleRequest,
     CreateRoleResponse,
     DeployTemplateRequest,
@@ -28,6 +31,7 @@ from src.api.v1.rbac.schemas import (
     DriftItem,
     GovernanceCapabilityResponse,
     GovernanceReadinessResponse,
+    GrantItem,
     GrantRoleRequest,
     GrantRoleResponse,
     HierarchyServiceProtocol,
@@ -42,6 +46,7 @@ from src.api.v1.rbac.schemas import (
     RoleGrantsServiceProtocol,
     RoleHierarchyNode,
     RoleHierarchyResponse,
+    RoleReviewResponse,
     StagedMutationResponse,
     StageMutationRequest,
     TemplateInfo,
@@ -249,6 +254,73 @@ async def get_role_details(
         has_expiring_grants=has_expiring_grants,
         compliance_status="ARCHIVED" if not role.is_enabled else "MANAGED",
         last_query_execution=last_query_execution,
+    )
+
+
+@router.get("/roles/{role_name}/review", response_model=RoleReviewResponse)
+async def review_role(
+    role_name: str,
+    rbac_service: RBACService = Depends(get_rbac_service),
+    role_grants_service: RoleGrantsServiceProtocol = Depends(get_role_grants_service),
+) -> RoleReviewResponse:
+    """Show an account role's live grants, parents, children and users.
+
+    Works for roles that are not in the control table yet, so an admin can decide whether
+    to adopt one.
+    """
+    name = role_name.strip().upper()
+    grants_result = await run_in_threadpool(role_grants_service.get_role_grants, name)
+    if not grants_result.success or grants_result.value is None:
+        raise HTTPException(
+            status_code=404,
+            detail="; ".join(grants_result.errors or [f"Role '{name}' not found"]),
+        )
+    grants = grants_result.value
+    users = await run_in_threadpool(rbac_service.get_live_role_users, name)
+
+    recorded = rbac_service.get_role(name)
+    control_role = recorded.value if recorded.success else None
+
+    return RoleReviewResponse(
+        role_name=name,
+        in_control_table=control_role is not None,
+        is_protected=rbac_service.is_protected_role(name),
+        business_owner=control_role.business_owner if control_role else None,
+        parent_roles=sorted(grants.parents),
+        child_roles=sorted(grants.children),
+        grants=[
+            GrantItem(
+                privilege=grant.privilege,
+                object_type=grant.object_type,
+                object_name=grant.object_name,
+                with_grant_option=grant.with_grant_option,
+            )
+            for grant in grants.grants
+        ],
+        users=users,
+    )
+
+
+@router.post("/roles/{role_name}/adopt", response_model=AdoptRoleResponse)
+async def adopt_role(
+    role_name: str,
+    request: AdoptRoleRequest,
+    rbac_service: RBACService = Depends(get_rbac_service),
+) -> AdoptRoleResponse:
+    """Add an existing account role to the control table without changing the account."""
+    result = await run_in_threadpool(
+        rbac_service.adopt_role,
+        role_name,
+        request.business_owner,
+        request.import_user_bindings,
+    )
+    if not result.success or result.value is None:
+        raise HTTPException(status_code=400, detail="; ".join(result.errors or ["Adopt failed"]))
+    return AdoptRoleResponse(
+        success=True,
+        role_name=result.value["role_name"],
+        parent_role=result.value["parent_role"],
+        bindings_imported=result.value["bindings_imported"],
     )
 
 
@@ -538,6 +610,11 @@ async def get_reconciliation_drift(
             actual_state="MISSING",
             severity="HIGH",
             details={"type": "missing_role"},
+            id=f"missing_role:{role_name}",
+            type="missing_role",
+            description=f"{role_name} is in the control table but not in the account",
+            current_state="Not in the account",
+            remediation_action="Create the role in the account, or archive it in the control table",
         )
         for role_name in missing_roles
     ] + [
@@ -547,6 +624,14 @@ async def get_reconciliation_drift(
             actual_state="EXISTS",
             severity="MEDIUM",
             details={"type": "rogue_role"},
+            id=f"extra_role:{role_name}",
+            type="extra_role",
+            description=f"{role_name} is in the account but not in the control table",
+            current_state="In the account, not in the control table",
+            remediation_action=(
+                "Review the role's grants and users, then add it to the control table "
+                "if it should exist, or drop it"
+            ),
         )
         for role_name in rogue_roles
     ]

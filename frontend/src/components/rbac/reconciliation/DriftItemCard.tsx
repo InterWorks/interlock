@@ -8,7 +8,10 @@ interface DriftItemCardProps {
   isExpanded: boolean
   onToggleSelection: (id: string) => void
   onToggleExpanded: (id: string) => void
+  onReview?: (roleName: string) => void
 }
+
+const EXTRA_ROLE_PREFIX = 'extra_role:'
 
 export const DriftItemCard = ({
   item,
@@ -16,7 +19,13 @@ export const DriftItemCard = ({
   isExpanded,
   onToggleSelection,
   onToggleExpanded,
+  onReview,
 }: DriftItemCardProps) => {
+  const reviewableRole =
+    onReview && item.type === 'extra_role' && item.id.startsWith(EXTRA_ROLE_PREFIX)
+      ? item.id.slice(EXTRA_ROLE_PREFIX.length)
+      : null
+
   return (
     <div className="card border border-slate-200 dark:border-slate-700 overflow-hidden hover:shadow-md transition-shadow">
       {/* Item Header */}
@@ -86,6 +95,15 @@ export const DriftItemCard = ({
             <div className="p-3 bg-blue-50 dark:bg-blue-900/20 rounded border border-blue-100 dark:border-blue-900/30 text-sm text-blue-700 dark:text-blue-300 font-medium">
               {item.remediation_action}
             </div>
+            {reviewableRole && (
+              <button
+                type="button"
+                onClick={() => onReview?.(reviewableRole)}
+                className="mt-3 rounded-lg bg-primary-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-primary-700"
+              >
+                Review &amp; add to control table
+              </button>
+            )}
           </div>
         </div>
       )}

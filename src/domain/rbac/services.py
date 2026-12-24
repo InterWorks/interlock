@@ -320,6 +320,99 @@ class RBACService:
             return Result.fail([f"Error retrieving role bindings: {str(e)}"])
 
     # ============================================================================
+    # ADOPTING EXISTING ROLES
+    # ============================================================================
+
+    def get_live_role_users(self, role_name: str) -> list[str]:
+        """Users the provider has this role granted to (empty when it cannot be read)."""
+        if not self.executor:
+            return []
+        try:
+            return self.executor.get_role_users(role_name)
+        except AppError:
+            return []
+
+    def adopt_role(
+        self,
+        role_name: str,
+        business_owner: str | None = None,
+        import_user_bindings: bool = True,
+    ) -> Result[dict[str, Any]]:
+        """Record a role that already exists in the provider in the control table.
+
+        Nothing is changed in the provider: the role, its grants and its members stay as they
+        are. Adopted roles keep whatever name they have, so the "__" naming rule that applies
+        to newly created roles is not enforced here.
+        """
+        name = role_name.strip().upper()
+        if self.is_protected_role(name):
+            msg = f"'{name}' is a system role and cannot be added to the control table"
+            self.audit.log_failure("ADOPT_ROLE", name, [msg])
+            return Result.fail([msg])
+
+        if self.role_repo.find_by_name(name):
+            msg = f"Role '{name}' is already in the control table"
+            self.audit.log_failure("ADOPT_ROLE", name, [msg])
+            return Result.fail([msg])
+
+        if self.executor:
+            existing = {str(r).upper() for r in self.executor.get_provider_roles()}
+            if name not in existing:
+                msg = f"Role '{name}' does not exist in the account, so there is nothing to adopt"
+                self.audit.log_failure("ADOPT_ROLE", name, [msg])
+                return Result.fail([msg])
+
+        parent = self._live_parent_to_record(name)
+        definition = RoleDefinitionDTO(
+            role_name=name,
+            role_scope="ACCOUNT",
+            parent_role_name=parent,
+            business_owner=(business_owner or "").strip() or None,
+        )
+        try:
+            self.role_repo.save(definition)
+        except AppError as e:
+            msg = f"Failed to save role: {str(e)}"
+            self.audit.log_failure("ADOPT_ROLE", name, [msg])
+            return Result.fail([msg])
+
+        imported = 0
+        if import_user_bindings:
+            for user in self.get_live_role_users(name):
+                try:
+                    self.binding_repo.save(RoleBindingDTO(
+                        role_name=name,
+                        grantee_type="USER",
+                        grantee_name=user,
+                        binding_reason="Adopted from the account's existing grants",
+                    ))
+                    imported += 1
+                except AppError as e:
+                    self.audit.log_failure("ADOPT_ROLE_BINDING", f"{name} -> {user}", [str(e)])
+
+        self.audit.log_success("ADOPT_ROLE", name, {
+            "parent": parent,
+            "business_owner": definition.business_owner,
+            "bindings_imported": imported,
+        })
+        return Result.ok({"role_name": name, "parent_role": parent, "bindings_imported": imported})
+
+    def _live_parent_to_record(self, role_name: str) -> str | None:
+        """The role's live parent, if there is exactly one that is not a system role."""
+        if not self.executor:
+            return None
+        try:
+            hierarchy = self.executor.get_actual_role_hierarchy()
+        except AppError:
+            return None
+        parents = [
+            parent.upper() for parent, children in hierarchy.items()
+            if role_name in {child.upper() for child in children}
+            and not self.is_protected_role(parent.upper())
+        ]
+        return parents[0] if len(parents) == 1 else None
+
+    # ============================================================================
     # UTILITY
     # ============================================================================
 

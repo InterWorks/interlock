@@ -8,12 +8,14 @@ import {
 import type { DriftItem } from '@/types/rbac'
 import { Button } from '@/components/ui/Button'
 import { DriftItemCard } from './DriftItemCard'
+import { RoleReviewModal } from '../account-roles/RoleReviewModal'
 import { useProviderName } from '@/hooks/useProvider'
 
 export default function DriftRemediationActions() {
   const providerName = useProviderName()
   const [selectedItems, setSelectedItems] = useState<Set<string>>(new Set())
   const [expandedItems, setExpandedItems] = useState<Set<string>>(new Set())
+  const [reviewRole, setReviewRole] = useState<string | null>(null)
 
   const { data: driftData, isLoading, isError } = useReconciliationDrift()
   const remediateDrift = useRemediateDrift()
@@ -65,7 +67,7 @@ export default function DriftRemediationActions() {
 
       await remediateDrift.mutateAsync({ items: itemsToRemediate })
       setSelectedItems(new Set())
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Remediation error:', error)
     }
   }
@@ -172,9 +174,12 @@ export default function DriftRemediationActions() {
             isExpanded={expandedItems.has(item.id)}
             onToggleSelection={toggleItemSelection}
             onToggleExpanded={toggleExpanded}
+            onReview={setReviewRole}
           />
         ))}
       </div>
+
+      <RoleReviewModal roleName={reviewRole} onClose={() => setReviewRole(null)} />
     </div>
   )
 }

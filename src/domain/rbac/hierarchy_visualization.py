@@ -73,10 +73,11 @@ class HierarchyVisualizationService:
         """
         try:
             # Detect source and fetch roles
+            extra_edges: list[tuple[str, str]] | None = None
             if rbac_source == "SNOWFLAKE":
                 # Live discovery via the injected provider gateway; falls back to
                 # the control layer when no gateway is available.
-                all_roles = self._fetch_live_provider_roles()
+                all_roles, extra_edges = self._fetch_live_provider_graph()
             else:
                 all_roles = self.role_repo.find_all()
 
@@ -96,36 +97,41 @@ class HierarchyVisualizationService:
                 nodes_map[role.role_name] = node
 
             # Build parent-child relationships
-            # 1. First capture every relationship we know about
+            # 1. Collect every (parent, child) edge. Live data supplies the full
+            # grant graph (a role can have several parents); control data has one
+            # parent per role.
+            edges: list[tuple[str, str]] = []
+            if extra_edges is not None:
+                edges = list(extra_edges)
+            else:
+                for role in all_roles:
+                    if role.parent_role_name:
+                        edges.append((role.parent_role_name.upper(), role.role_name.upper()))
+
             child_has_parent = set()
-            for role in all_roles:
-                parent_name = role.parent_role_name.upper() if role.parent_role_name else None
-                current_name = role.role_name.upper()
+            # Sorted so the result never depends on provider row order.
+            for parent_name, current_name in sorted(set(edges)):
+                # SYSTEM ROLE ANCHORING: If the parent is a system role (like SYSADMIN)
+                # and NOT in our node map (e.g. from InterLock source),
+                # create a virtual node for it so it appears in the tree.
+                if parent_name not in nodes_map and parent_name in [
+                    "SYSADMIN",
+                    "SECURITYADMIN",
+                    "ACCOUNTADMIN",
+                    "USERADMIN",
+                    "ORGADMIN",
+                    "PUBLIC"]:
+                    nodes_map[parent_name] = HierarchyNode(
+                        role_name=parent_name,
+                        role_scope="SYSTEM",
+                        description="Snowflake System Role",
+                        owner="Snowflake",
+                        depth=0,
+                    )
 
-                if parent_name:
-                    # SYSTEM ROLE ANCHORING: If the parent is a system role (like SYSADMIN)
-                    # and NOT in our node map (e.g. from InterLock source),
-                    # create a virtual node for it so it appears in the tree.
-                    if parent_name not in nodes_map and parent_name in [
-                        "SYSADMIN",
-                        "SECURITYADMIN",
-                        "ACCOUNTADMIN",
-                        "USERADMIN",
-                        "ORGADMIN",
-                        "PUBLIC"]:
-                        nodes_map[parent_name] = HierarchyNode(
-                            role_name=parent_name,
-                            role_scope="SYSTEM",
-                            description="Snowflake System Role",
-                            owner="Snowflake",
-                            depth=0,
-                        )
-
-                    if parent_name in nodes_map:
-                        parent_node = nodes_map[parent_name]
-                        child_node = nodes_map[current_name]
-                        parent_node.add_child(child_node)
-                        child_has_parent.add(current_name)
+                if parent_name in nodes_map and current_name in nodes_map:
+                    nodes_map[parent_name].add_child(nodes_map[current_name])
+                    child_has_parent.add(current_name)
 
             # 2. Second pass: Determine roots
             # A node is only a root if NOBODY was found to be its parent.
@@ -134,6 +140,9 @@ class HierarchyVisualizationService:
                     node.is_root = True
                 else:
                     node.is_root = False
+
+            for node in nodes_map.values():
+                node.children.sort(key=lambda n: n.role_name)
 
             # Calculate depths
             def set_depths(
@@ -162,39 +171,40 @@ class HierarchyVisualizationService:
             print(f"❌ Error building hierarchy tree: {str(e)}")
             return []
 
-    def _fetch_live_provider_roles(self) -> list[RoleDefinitionDTO]:
-        """Fetch all roles + hierarchy live from the provider via the injected gateway"""
+    def _fetch_live_provider_graph(
+        self,
+    ) -> tuple[list[RoleDefinitionDTO], list[tuple[str, str]] | None]:
+        """Fetch all roles and every parent->child grant live from the provider.
+
+        Returns (roles, edges). edges is None when the control layer was used instead.
+        """
         if self.executor is None:
-            return self.role_repo.find_all()
+            return self.role_repo.find_all(), None
 
         try:
             live_roles = self.executor.get_provider_roles()
             live_hierarchy = self.executor.get_actual_role_hierarchy()  # PARENT -> [CHILDREN]
 
-            # Create a reverse map for easier lookup: CHILD -> PARENT
-            child_to_parent = {}
-            for parent, children in live_hierarchy.items():
-                for child in children:
-                    # If multiple parents, this version picks the last one found
-                    # for the 'tree' view. Improvements could handle DAGs better.
-                    child_to_parent[child.upper()] = parent.upper()
+            edges = [
+                (parent.upper(), child.upper())
+                for parent, children in live_hierarchy.items()
+                for child in children
+            ]
 
-            roles_dto = []
-            for role_name in live_roles:
-                role_name_up = role_name.upper()
-                parent_role = child_to_parent.get(role_name_up)
-
-                roles_dto.append(RoleDefinitionDTO(
-                    role_name=role_name_up,
-                    role_scope="ACCOUNT", # Default for live discovery
-                    parent_role_name=parent_role,
+            roles_dto = [
+                RoleDefinitionDTO(
+                    role_name=role_name.upper(),
+                    role_scope="ACCOUNT",  # Default for live discovery
+                    parent_role_name=None,
                     business_owner=None,
-                    is_enabled=True
-                ))
-            return roles_dto
+                    is_enabled=True,
+                )
+                for role_name in sorted({r.upper() for r in live_roles})
+            ]
+            return roles_dto, edges
         except AppError as e:
             print(f"❌ Error fetching live provider roles: {str(e)}")
-            return self.role_repo.find_all()
+            return self.role_repo.find_all(), None
 
     def get_role_family(self, role_name: str) -> dict[str, Any] | None:
         """Get a role's parent chain and children (the 'family tree')"""

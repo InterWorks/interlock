@@ -268,3 +268,33 @@ export interface UpdateRoleParentResponse {
 export interface UpdateRoleOwnerResponse {
   role: RoleDefinition
 }
+
+export interface RoleReviewGrant {
+  privilege: string
+  object_type: string
+  object_name?: string | null
+  with_grant_option: boolean
+}
+
+export interface RoleReview {
+  role_name: string
+  in_control_table: boolean
+  is_protected: boolean
+  business_owner?: string | null
+  parent_roles: string[]
+  child_roles: string[]
+  grants: RoleReviewGrant[]
+  users: string[]
+}
+
+export interface AdoptRoleRequest {
+  business_owner?: string | null
+  import_user_bindings: boolean
+}
+
+export interface AdoptRoleResponse {
+  success: boolean
+  role_name: string
+  parent_role?: string | null
+  bindings_imported: number
+}

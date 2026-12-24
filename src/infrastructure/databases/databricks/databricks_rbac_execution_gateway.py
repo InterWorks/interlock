@@ -110,6 +110,10 @@ class DatabricksRBACExecutionGateway(RBACExecutionGateway, DatabaseRoleGateway):
         """Return get role object grants."""
         return []
 
+    def get_role_users(self, role_name: str) -> list[str]:
+        """Return the users a role is granted to (not available for this provider yet)."""
+        return []
+
     # -- statement construction: refuse --------------------------------
 
     def sql_create_database_role(self, database_name: str, role_name: str) -> str:

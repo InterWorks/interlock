@@ -3,6 +3,7 @@ import { useServices } from '@/contexts/ServiceContext'
 import { rbacQueryKeys } from '@/api/query-keys'
 import type { RBACRole } from '@/models/RBACRole'
 import type {
+  AdoptRoleRequest,
   CreateRoleRequest,
   GrantRoleRequest,
   OffboardUserRequest,
@@ -41,6 +42,34 @@ export function useRoleDetails(roleName: string | null) {
     queryFn: () => rbacService.getRoleDetails(roleName || ''),
     enabled: !!roleName,
     staleTime: 30000,
+  })
+}
+
+export function useRoleReview(roleName: string | null) {
+  const { rbacService } = useServices()
+  return useQuery({
+    queryKey: rbacQueryKeys.roleReview(roleName || ''),
+    queryFn: () => rbacService.getRoleReview(roleName || ''),
+    enabled: !!roleName,
+    staleTime: 0,                // always read the live grants when a review is opened
+    refetchOnWindowFocus: false,
+  })
+}
+
+export function useAdoptRole() {
+  const { rbacService } = useServices()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ roleName, request }: { roleName: string; request: AdoptRoleRequest }) =>
+      rbacService.adoptRole(roleName, request),
+    onSuccess: (_result, { roleName }) => {
+      // The role is now managed, so the tree colours, drift list and role lists all change.
+      queryClient.invalidateQueries({ queryKey: rbacQueryKeys.roleReview(roleName) })
+      queryClient.invalidateQueries({ queryKey: rbacQueryKeys.roleDetails(roleName) })
+      queryClient.invalidateQueries({ queryKey: rbacQueryKeys.roleHierarchy() })
+      queryClient.invalidateQueries({ queryKey: rbacQueryKeys.reconciliationDrift() })
+      queryClient.invalidateQueries({ queryKey: rbacQueryKeys.roles() })
+    },
   })
 }
 

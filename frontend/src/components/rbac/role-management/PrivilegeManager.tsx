@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, CheckCircle, Info, Loader, Smartphone as Load } from 'lucide-react'
+import { AlertCircle, CheckCircle, Loader, Smartphone as Load } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 import { Button } from '@/components/ui/Button'
 import PrivilegeMatrix from './PrivilegeMatrix'
@@ -35,6 +35,37 @@ export function PrivilegeManager({ selectedRole }: PrivilegeManagerProps) {
       setPrivilegesRoleName(selectedRole)
     }
   }, [selectedRole])
+
+  // Show what the role holds as soon as it is chosen, instead of waiting for "Load Profile".
+  useEffect(() => {
+    if (!privilegesRoleName) {
+      setCurrentGrants([])
+      return
+    }
+    let cancelled = false
+    rbacService
+      .getRoleGrants(privilegesRoleName)
+      .then((result) => {
+        if (!cancelled) setCurrentGrants(result.grants)
+      })
+      .catch((requestError: unknown) => {
+        if (!cancelled) setError(requestError instanceof Error ? requestError.message : 'Unable to load role grants.')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [privilegesRoleName, rbacService])
+
+  // Picking an object (or changing the role) selects what is already granted on it.
+  const chooseObject = (type: string, name: string) => {
+    setObjectType(type)
+    setObjectName(name)
+    setSelectedPrivileges(
+      currentGrants
+        .filter((grant) => grant.object_type.toUpperCase() === type && (grant.object_name || '').toUpperCase() === name.toUpperCase())
+        .map((grant) => grant.privilege),
+    )
+  }
 
   const scopedGrants = currentGrants.filter((grant) =>
     grant.object_type.toUpperCase() === objectType &&
@@ -130,7 +161,7 @@ export function PrivilegeManager({ selectedRole }: PrivilegeManagerProps) {
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <Card className="relative overflow-hidden">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
+        <div className="flex flex-col gap-4 mb-6">
           <div>
             <h3 className="text-xl font-black text-slate-900 dark:text-white">Access Orchestrator</h3>
             <p className="text-xs text-slate-500 font-bold uppercase tracking-widest mt-1">
@@ -138,12 +169,12 @@ export function PrivilegeManager({ selectedRole }: PrivilegeManagerProps) {
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <div className="relative group">
               <select
                 value={privilegesRoleName}
                 onChange={(e) => setPrivilegesRoleName(e.target.value)}
-                className="pl-4 pr-10 py-2.5 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none uppercase font-mono text-sm w-64 transition-all group-hover:border-slate-300 dark:group-hover:border-slate-700"
+                className="pl-4 pr-10 py-2.5 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-primary-500 outline-none uppercase font-mono text-sm w-full sm:w-56 transition-all group-hover:border-slate-300 dark:group-hover:border-slate-700"
               >
                 <option value="">SELECT ROLE...</option>
                 {privilegesRoleName && !roles.some((role) => role.name === privilegesRoleName) && (
@@ -164,7 +195,7 @@ export function PrivilegeManager({ selectedRole }: PrivilegeManagerProps) {
               value={objectName}
               onChange={(event) => setObjectName(event.target.value.toUpperCase())}
               placeholder="OBJECT NAME..."
-              className="px-4 py-2.5 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-sm w-64"
+              className="px-4 py-2.5 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-xl font-mono text-sm w-full sm:w-56"
             />
             <Button
               variant="outline"
@@ -179,19 +210,50 @@ export function PrivilegeManager({ selectedRole }: PrivilegeManagerProps) {
           </div>
         </div>
 
-        <div className="bg-primary-50/50 dark:bg-primary-900/10 border border-primary-100 dark:border-primary-900/20 rounded-xl p-4 mb-8 flex items-start space-x-3">
-          <Info size={18} className="text-primary-600 dark:text-primary-400 flex-shrink-0 mt-0.5" />
-          <p className="text-sm text-primary-800 dark:text-primary-200 font-medium">
-            Load live grants for one Snowflake object, choose the desired privileges, then review the calculated additions and removals before applying them.
-          </p>
-        </div>
+        {privilegesRoleName && (
+          <div className="mb-6" data-testid="current-grants">
+            <div className="mb-2 text-[10px] font-black uppercase tracking-widest text-slate-400">
+              Current grants ({currentGrants.length}). Select one to edit it.
+            </div>
+            {currentGrants.length === 0 ? (
+              <p className="text-sm text-slate-500">This role has no privilege grants yet.</p>
+            ) : (
+              <div className="max-h-48 overflow-auto rounded-lg border border-slate-200 dark:border-slate-700">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 bg-slate-100 dark:bg-slate-800">
+                    <tr>
+                      <th className="px-3 py-1.5">Privilege</th>
+                      <th className="px-3 py-1.5">Type</th>
+                      <th className="px-3 py-1.5">Object</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {currentGrants.map((grant, index) => (
+                      <tr
+                        key={`${grant.privilege}-${grant.object_type}-${grant.object_name}-${index}`}
+                        onClick={() => chooseObject(grant.object_type.toUpperCase(), grant.object_name || '')}
+                        className="cursor-pointer border-t border-slate-100 hover:bg-primary-50 dark:border-slate-800 dark:hover:bg-slate-800"
+                      >
+                        <td className="px-3 py-1.5 font-mono">{grant.privilege}</td>
+                        <td className="px-3 py-1.5">{grant.object_type}</td>
+                        <td className="px-3 py-1.5 font-mono">{grant.object_name}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
 
         <PrivilegeMatrix
           selectedPrivileges={selectedPrivileges}
           onPrivilegesChange={setSelectedPrivileges}
+          grantedPrivileges={existingPrivileges}
+          objectType={objectType}
         />
 
-        <div className="flex items-center justify-between pt-8 border-t border-slate-100 dark:border-slate-800 mt-8">
+        <div className="flex items-center justify-between pt-4 border-t border-slate-100 dark:border-slate-800 mt-4">
           <div className="flex items-center gap-4">
             <div className="flex flex-col">
               <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Selected Changes</span>
